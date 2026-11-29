@@ -1,0 +1,93 @@
+"""Run the local synthetic decision provider in the existing Spark inference image."""
+
+import json
+import os
+import stat
+from pathlib import Path
+
+
+def main():
+    root = Path(__file__).resolve().parent
+    config = json.loads((root / "worker.json").read_bytes())
+    fixture = Path(config["fixture"])
+    inference = Path(config["inference"])
+    socket = root / "wire" / "model.sock"
+    if socket.exists():
+        if not stat.S_ISSOCK(socket.lstat().st_mode):
+            raise RuntimeError("unexpected file at model socket")
+        socket.unlink()
+    argv = [
+        "docker",
+        "run",
+        "--rm",
+        "--pull=never",
+        "--name",
+        "sudoedge-home-decision-9b",
+        "--init",
+        "--network=none",
+        "--gpus=all",
+        "--cpus=1",
+        "--memory=30g",
+        "--memory-swap=30g",
+        "--pids-limit=512",
+        "--shm-size=512m",
+        "--user",
+        f"{os.getuid()}:{os.getgid()}",
+    ]
+    for source, destination, writable in [
+        (inference / "venv", "/work/venv", False),
+        (inference / "models/Qwen3.5-9B-Base", "/work/model", False),
+        (fixture / "adapter", "/fixture/adapter", False),
+        (fixture / "bundle", "/fixture/bundle", False),
+        (fixture / "code/scripts", "/fixture/scripts", False),
+        (root / "home_decision_provider.py", "/app/provider.py", False),
+        (root / "channel.key", "/app/channel.key", False),
+        (root / "wire", "/wire", True),
+        (root / "cache", "/cache", True),
+    ]:
+        argv += ["--mount", f"type=bind,src={source},dst={destination}" + ("" if writable else ",readonly")]
+    env = {
+        "OMP_NUM_THREADS": "1",
+        "MKL_NUM_THREADS": "1",
+        "OPENBLAS_NUM_THREADS": "1",
+        "MAX_JOBS": "1",
+        "TOKENIZERS_PARALLELISM": "false",
+        "HF_HUB_OFFLINE": "1",
+        "TRANSFORMERS_OFFLINE": "1",
+        "HF_HUB_DISABLE_TELEMETRY": "1",
+        "HF_DEACTIVATE_ASYNC_LOAD": "1",
+        "USE_HF": "0",
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "XDG_CACHE_HOME": "/cache",
+        "TRITON_CACHE_DIR": "/cache/triton",
+        "CUDA_CACHE_PATH": "/cache/cuda",
+        "PYTHONPATH": "/fixture/scripts",
+    }
+    for name, value in env.items():
+        argv += ["--env", f"{name}={value}"]
+    argv += [
+        "--entrypoint",
+        "/usr/bin/nice",
+        config["image"],
+        "-n",
+        "10",
+        "/work/venv/bin/python",
+        "/app/provider.py",
+        "--base-model",
+        "/work/model",
+        "--adapter",
+        "/fixture/adapter",
+        "--bundle",
+        "/fixture/bundle",
+        "--row-id",
+        config["row_id"],
+        "--socket",
+        "/wire/model.sock",
+        "--key-file",
+        "/app/channel.key",
+    ]
+    os.execvp(argv[0], argv)
+
+
+if __name__ == "__main__":
+    main()

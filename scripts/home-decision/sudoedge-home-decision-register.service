@@ -1,0 +1,13 @@
+[Unit]
+Description=Restore only the single-lamp preview route after Edge Router provisioning
+After=sudoedge-home-decision-chat.service sudoedge-home-decision-proxy.socket sudoedge-moss.service sudoedge-cohost-model.service
+Requires=sudoedge-home-decision-chat.service sudoedge-home-decision-proxy.socket
+StartLimitIntervalSec=600
+StartLimitBurst=20
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 %h/.local/share/sudoedge/home-decision-9b/register-home-decision.py --key-file %h/.local/share/sudoedge/home-decision-9b/channel.key --cohost-config %h/sudo-dgx/bringup/cohost-model-validation/config/sudocode.json --router-password %h/sudo-dgx/router-admin-pw.txt --moss-credentials %h/.config/sudoedge/moss-admin.json --mount-config %h/.config/sudoedge/model-mount.json --ingress-key %h/.local/share/sudoedge/home-decision-9b/ingress.key
+Restart=on-failure
+RestartSec=20
+[Install]
+WantedBy=default.target

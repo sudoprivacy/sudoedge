@@ -1,0 +1,6 @@
+[Unit]
+Description=Loopback decision model provider socket
+[Socket]
+ListenStream=127.0.0.1:26819
+[Install]
+WantedBy=sockets.target

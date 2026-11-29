@@ -1,0 +1,8 @@
+[Unit]
+Description=Project the local cohost chat envelope into a synthetic lamp decision
+After=sudoedge-home-decision-proxy.socket
+[Service]
+ExecStart=/usr/bin/python3 %h/.local/share/sudoedge/home-decision-9b/home-decision-chat.py --key-file %h/.local/share/sudoedge/home-decision-9b/ingress.key --router-config %h/.nexus/sudocode/sudocode.json
+Restart=on-failure
+[Install]
+WantedBy=default.target

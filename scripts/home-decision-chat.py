@@ -1,0 +1,133 @@
+"""Project an authenticated cohost chat turn onto the local text-only decision model."""
+
+import argparse
+import hmac
+import json
+import urllib.error
+import urllib.request
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+MODEL = "home-decision-9b"
+MAX_INPUT = 2 * 1024 * 1024
+MAX_OUTPUT = 64 * 1024
+
+
+def decision_turn(query):
+    if not isinstance(query, dict) or query.get("model") != MODEL:
+        raise ValueError("unsupported model")
+    if query.get("tool_choice", "auto") not in ("none", "auto") or query.get("function_call", "auto") not in (
+        "none",
+        "auto",
+    ):
+        raise ValueError("the decision preview cannot run tools")
+    messages = query.get("messages")
+    if not isinstance(messages, list) or not messages or not isinstance(messages[-1], dict):
+        raise ValueError("a user message is required")
+    latest = messages[-1]
+    if latest.get("role") != "user":
+        raise ValueError("tool results are not decision requests")
+    content = latest.get("content")
+    if isinstance(content, list):
+        if not all(
+            isinstance(p, dict) and p.get("type") == "text" and isinstance(p.get("text"), str)
+            for p in content
+        ):
+            raise ValueError("a plain text request is required")
+        # ACP supplies reminder blocks separately from the user-authored text.
+        parts = [p["text"] for p in content]
+        while (
+            len(parts) > 1
+            and parts[0].startswith("<system-reminder>")
+            and parts[0].rstrip().endswith("</system-reminder>")
+        ):
+            parts.pop(0)
+        if len(parts) != 1:
+            raise ValueError("ambiguous user request")
+        content = parts[0]
+    if isinstance(content, str) and content.startswith("[Application workspace context]\n"):
+        # Moss wraps the first conversation turn in prepareFirstMessageForScode.
+        marker = "\n\n[User Request]\n"
+        if content.count(marker) != 1:
+            raise ValueError("ambiguous workspace envelope")
+        content = content.split(marker, 1)[1]
+    if not isinstance(content, str) or not 0 < len(content.strip()) <= 512:
+        raise ValueError("a short lamp request is required")
+    return {
+        "model": MODEL,
+        "messages": [{"role": "user", "content": content}],
+        "stream": query.get("stream") is True,
+    }
+
+
+class Handler(BaseHTTPRequestHandler):
+    def log_message(self, *args):
+        pass
+
+    def answer(self, status, body, mime="application/json"):
+        self.send_response(status)
+        self.send_header("Content-Type", mime)
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(body)
+
+    def dispatch(self, method):
+        self.connection.settimeout(180)
+        if not hmac.compare_digest(self.headers.get("Authorization", "").encode(), self.server.auth):
+            return self.answer(401, b'{"error":{"message":"authentication required"}}')
+        if (method, self.path) not in (("GET", "/v1/models"), ("POST", "/v1/chat/completions")):
+            return self.answer(404, b'{"error":{"message":"unknown route"}}')
+        body = None
+        if method == "POST":
+            try:
+                size = int(self.headers.get("Content-Length", "0"))
+                if self.headers.get_content_type() != "application/json" or not 0 < size <= MAX_INPUT:
+                    raise ValueError("invalid request body")
+                body = json.dumps(decision_turn(json.loads(self.rfile.read(size)))).encode()
+            except (ValueError, TypeError) as error:
+                return self.answer(400, json.dumps({"error": {"message": str(error)[:120]}}).encode())
+        else:
+            return self.answer(
+                200, json.dumps({"object": "list", "data": [{"id": MODEL, "object": "model"}]}).encode()
+            )
+        try:
+            config = json.loads(self.server.router_config.read_bytes())
+            route = config["auth_modes"]["api-key"]["sudorouter"]
+            if route["baseUrl"].rstrip("/") != "http://127.0.0.1:3000/v1":
+                raise ValueError("expected local router")
+            request = urllib.request.Request(
+                "http://127.0.0.1:3000" + self.path,
+                data=body,
+                headers={"Authorization": "Bearer " + route["apiKey"], "Content-Type": "application/json"},
+            )
+            with self.server.opener.open(request, timeout=155) as upstream:
+                reply = upstream.read(MAX_OUTPUT + 1)
+                if len(reply) > MAX_OUTPUT:
+                    raise ValueError("invalid provider response")
+                self.answer(upstream.status, reply, upstream.headers.get_content_type())
+        except urllib.error.HTTPError as error:
+            self.answer(error.code, b'{"error":{"message":"local decision request failed"}}')
+        except (OSError, KeyError, ValueError):
+            self.answer(502, b'{"error":{"message":"local decision provider unavailable"}}')
+
+    def do_GET(self):
+        self.dispatch("GET")
+
+    def do_POST(self):
+        self.dispatch("POST")
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--key-file", type=Path, required=True)
+    parser.add_argument("--router-config", type=Path, required=True)
+    args = parser.parse_args()
+    secret = args.key_file.read_bytes().strip()
+    if len(secret) < 32:
+        raise ValueError("ingress credential required")
+    with ThreadingHTTPServer(("127.0.0.1", 26820), Handler) as http:
+        http.auth = b"Bearer " + secret
+        http.router_config = args.router_config
+        http.opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+        http.serve_forever()

@@ -1,0 +1,6 @@
+[Unit]
+Description=Restore the preview registration when Edge reprovisions the local Router
+[Path]
+PathChanged=%h/.nexus/sudocode/sudocode.json
+[Install]
+WantedBy=default.target
