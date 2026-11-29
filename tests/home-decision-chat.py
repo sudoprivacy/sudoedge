@@ -1,6 +1,7 @@
 """Exercise the two shapes produced by the deployed Moss and SudoCode chat client."""
 
 import importlib.util
+import json
 import unittest
 from pathlib import Path
 
@@ -12,7 +13,11 @@ spec.loader.exec_module(adapter)
 
 class DecisionChatTest(unittest.TestCase):
     def project(self, text, **extra):
-        data = {"model": adapter.MODEL, "messages": [{"role": "user", "content": text}], **extra}
+        data = {
+            "model": adapter.MODEL,
+            "messages": [{"role": "user", "content": text}],
+            **extra,
+        }
         return adapter.decision_turn(data)
 
     def test_first_turn_and_optional_tool_declarations(self):
@@ -21,20 +26,56 @@ class DecisionChatTest(unittest.TestCase):
             {"type": "text", "text": "<system-reminder>host context</system-reminder>"},
             {
                 "type": "text",
-                "text": "[Application workspace context]\ninjected context\n\n[User Request]\n" + text,
+                "text": "[Application workspace context]\ninjected context\n\n[User Request]\n"
+                + text,
             },
         ]
         projected = self.project(
-            parts, tools=[{"type": "function", "function": {"name": "unrelated"}}], stream=True
+            parts,
+            tools=[{"type": "function", "function": {"name": "unrelated"}}],
+            stream=True,
         )
         self.assertEqual(
             projected,
-            {"model": adapter.MODEL, "messages": [{"role": "user", "content": text}], "stream": True},
+            {
+                "model": adapter.MODEL,
+                "messages": [{"role": "user", "content": text}],
+                "stream": True,
+            },
         )
 
     def test_raw_followup_and_client_marker(self):
         for text in ("关掉灯", "我说的 [User Request] 是原话"):
             self.assertEqual(self.project(text)["messages"][0]["content"], text)
+
+    def test_carry_only_demo_reference_from_assistant_history(self):
+        receipt = {
+            "mode": "preview",
+            "model": adapter.MODEL,
+            "preview_home": "a" * 32,
+            "preference_revision": 2,
+            "user_request": "old text",
+            "default_step_pp": 88,
+        }
+        turns = [
+            {
+                "role": "assistant",
+                "content": [{"type": "text", "text": json.dumps(receipt)}],
+            },
+            {
+                "role": "user",
+                "content": json.dumps({**receipt, "preview_home": "b" * 32}),
+            },
+            {"role": "assistant", "content": "unrelated reply"},
+            {"role": "user", "content": "确认保存"},
+        ]
+        result = adapter.decision_turn({"model": adapter.MODEL, "messages": turns})
+        ref, current = result["messages"]
+        self.assertEqual(
+            json.loads(ref["content"]),
+            {"preview_home": "a" * 32, "preference_revision": 2},
+        )
+        self.assertEqual(current, turns[-1])
 
     def test_refuse_required_tool_and_ambiguous_content(self):
         with self.assertRaises(ValueError):

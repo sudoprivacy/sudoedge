@@ -1,10 +1,24 @@
 # Single-lamp decision preview
 
-An opt-in local chat model, `home-decision-9b`, projects the newest user turn onto the eight candidates of an already trained household decision checkpoint. The fixture contains one online simulated lamp, initially off for each turn. The response displays the original text, the chosen candidate, any proposed single-node power call, and `executed: false`. The worker has no network and no hardware credentials.
+The SudoWork model `home-decision-9b` scores the newest user turn locally. Power requests use the existing eight candidates and a simulated lamp initially off. Brightness requests use a lamp on at 40% and a separate four-choice question for the same checkpoint. Each turn previews one request. The worker has no network or hardware credentials.
 
 ## Install on a provisioned Spark
 
 Use the appliance deployment account. Supply the exported synthetic experiment used by the adjacent `local-decision-models` project, its pinned inference image already present on the box, and the provider from that project's `scripts/home_decision_provider.py`. Keep the model, fixture, row identifier and channel credentials outside Git.
+
+For repeated installations place `home_decision_provider.py` and `home_brightness_preview.py` together. Stage this profile beside the exported assets, or at `~/.config/sudoedge/home-decision.json`. Replace the example values with the paths and digest supplied by the package owner. Relative paths resolve against the profile directory.
+
+```json
+{
+  "provider_file": "local-decision-models/scripts/home_decision_provider.py",
+  "inference": "inference",
+  "fixture": "synthetic-fixture",
+  "row_id": "<fixture row>",
+  "image": "sha256:<64 hex digits>"
+}
+```
+
+Run `python3 scripts/install-home-decision.py --profile ./home-decision.json`. Add `--check` to validate the supplied assets without applying changes. The installer also accepts explicit arguments:
 
 ```bash
 python3 scripts/install-home-decision.py \
@@ -21,4 +35,17 @@ The deployment account's user units keep the provider available independently of
 
 Open the existing SudoWork WebUI. On **New task**, select **home-decision-9b** and allow the selection to finish saving before submitting. The deployed legacy welcome page stores its selection asynchronously. A client creating a session via its authenticated API can set the fully qualified `modelId` (`box-gpu:home-decision-9b`) on `POST /api/conversations` to pin it at creation. An existing verified conversation also retains its selected runtime.
 
-Send `打开办公室的演示灯`. Check for `model: home-decision-9b`, the exact user text, `model_action: turn_on`, a proposal for the synthetic node and `executed: false`. Reload and verify the assistant message in history. The demo covers text, the fixed simulated lamp and an advisory response. Household preference updates, relative dimming, tool execution and real-device actions require separate capabilities.
+Send `打开办公室的演示灯`. Check for `model: home-decision-9b`, the exact user text, `model_action: turn_on`, a proposal for the synthetic node and `executed: false`. Reload and verify the assistant message in history.
+
+For brightness, send `开始亮度测试` to allocate a fresh synthetic household at default +10. Send each line below in that conversation. Each proposed change starts at 40% so the effect of the step is visible.
+
+| Message | Workflow result |
+| --- | --- |
+| 把灯调亮一点 | 50% |
+| 这次只加 5 个百分点 | 45%, default still +10 |
+| 把灯调亮一点 | 50% |
+| 以后我说一点，只加 5 个百分点 | Pending +5, default still +10 |
+| 确认保存 | Default becomes +5 |
+| 把灯调亮一点 | 45% |
+
+The scoped local parser recognizes these forms and extracts the number. SQLite keeps each synthetic home's pending and confirmed preference across service restarts. The chat adapter passes only the demo reference and revision from a prior assistant response. The model scores supported immediate brightness requests. Compare `model_action` and `model_agrees` with the workflow's `target_brightness_pct`. A disagreement leaves `proposed_call` empty. Preference proposals and confirmations use the local workflow. The household reference is for a synthetic preview and supplies no device authority.

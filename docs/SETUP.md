@@ -5,6 +5,10 @@
 > ([sudo-cloud-plan](https://s.shareone.vip/s/sudo-cloud-plan)). This runbook holds only
 > box-specific configuration; it references the design doc rather than repeating it.
 
+## Residential 9B demo on a provisioned box
+
+With Moss and cohost available, stage the synthetic checkpoint package and one local asset profile. Run `python3 scripts/install-home-decision.py --profile /path/to/home-decision.json` to install and register the model in SudoWork. Append `--check` for an asset-only preflight. An existing full deployment can opt in to this step with `SUDOEDGE_HOME_DECISION_PROFILE`. See the [profile fields and browser test](HOME_DECISION_PREVIEW.md).
+
 ## Existing-runtime maintenance
 
 ### Current runtime and DLP completion — 2026-11-09

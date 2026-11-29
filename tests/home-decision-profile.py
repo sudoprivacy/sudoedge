@@ -1,0 +1,47 @@
+import importlib.util
+import json
+import tempfile
+import unittest
+from pathlib import Path
+
+script = Path(__file__).resolve().parents[1] / "scripts/install-home-decision.py"
+spec = importlib.util.spec_from_file_location("home_setup", script)
+setup = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(setup)
+
+
+class ProfileTest(unittest.TestCase):
+    def test_profile_relative_paths_and_explicit_mode(self):
+        with tempfile.TemporaryDirectory() as folder:
+            profile = Path(folder) / "home.json"
+            values = {
+                "provider_file": "code/provider.py",
+                "fixture": "fixtures",
+                "inference": "runtime",
+                "row_id": "sample",
+                "image": "sha256:" + "a" * 64,
+            }
+            profile.write_text(json.dumps(values))
+            parsed = setup.parse_options(["--profile", str(profile), "--check"])
+            self.assertEqual(
+                parsed.provider_file, profile.parent / values["provider_file"]
+            )
+            self.assertTrue(parsed.check)
+            options = [
+                part
+                for key, val in values.items()
+                for part in ("--" + key.replace("_", "-"), val)
+            ]
+            self.assertEqual(setup.parse_options(options).image, parsed.image)
+            with self.assertRaises(SystemExit):
+                setup.parse_options(
+                    ["--profile", str(profile), "--image", values["image"]]
+                )
+            values["image"] = "sha256:" + "z" * 64
+            profile.write_text(json.dumps(values))
+            with self.assertRaises(SystemExit):
+                setup.parse_options(["--profile", str(profile)])
+
+
+if __name__ == "__main__":
+    unittest.main()

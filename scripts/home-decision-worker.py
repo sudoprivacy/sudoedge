@@ -41,11 +41,16 @@ def main():
         (fixture / "bundle", "/fixture/bundle", False),
         (fixture / "code/scripts", "/fixture/scripts", False),
         (root / "home_decision_provider.py", "/app/provider.py", False),
+        (root / "home_brightness_preview.py", "/app/home_brightness_preview.py", False),
         (root / "channel.key", "/app/channel.key", False),
         (root / "wire", "/wire", True),
         (root / "cache", "/cache", True),
     ]:
-        argv += ["--mount", f"type=bind,src={source},dst={destination}" + ("" if writable else ",readonly")]
+        argv += [
+            "--mount",
+            f"type=bind,src={source},dst={destination}"
+            + ("" if writable else ",readonly"),
+        ]
     env = {
         "OMP_NUM_THREADS": "1",
         "MKL_NUM_THREADS": "1",

@@ -4,6 +4,7 @@ import argparse
 import hashlib
 import json
 import os
+import re
 import secrets
 import subprocess
 import tempfile
@@ -24,17 +25,57 @@ def write_changed(path, data):
     return True
 
 
-def main():
+def parse_options(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     for key in ("provider-file", "fixture", "inference"):
-        parser.add_argument("--" + key, type=Path, required=True)
-    parser.add_argument("--row-id", required=True)
-    parser.add_argument("--image", required=True)
-    args = parser.parse_args()
-    os.umask(0o077)
-    if not args.image.startswith("sha256:") or len(args.image) != 71:
+        parser.add_argument("--" + key, type=Path)
+    parser.add_argument("--row-id")
+    parser.add_argument("--image")
+    parser.add_argument(
+        "--profile",
+        type=Path,
+        help="Local JSON asset manifest (paths relative to this file)",
+    )
+    parser.add_argument(
+        "--check", action="store_true", help="Validate assets without installing"
+    )
+    args = parser.parse_args(argv)
+    keys = ("provider_file", "fixture", "inference", "row_id", "image")
+    explicit = [getattr(args, k) is not None for k in keys]
+    if args.profile and any(explicit):
+        parser.error("choose a profile or explicit asset options")
+    if not any(explicit):
+        profile = (
+            args.profile or Path.home() / ".config/sudoedge/home-decision.json"
+        ).expanduser()
+        if not profile.is_file():
+            parser.error(
+                "supply --profile or stage ~/.config/sudoedge/home-decision.json"
+            )
+        config = json.loads(profile.read_bytes())
+        if (
+            not isinstance(config, dict)
+            or set(config) != set(keys)
+            or not all(isinstance(v, str) and v.strip() for v in config.values())
+        ):
+            parser.error("invalid home-decision profile fields")
+        for k, v in config.items():
+            setattr(
+                args, k, profile.parent / Path(v).expanduser() if k in keys[:3] else v
+            )
+    elif not all(explicit):
+        parser.error("all five asset options are required without a profile")
+    if not re.fullmatch("sha256:[0-9a-f]{64}", args.image):
         parser.error("supply the pinned local inference image digest")
-    subprocess.run(["docker", "image", "inspect", "--format", "{{.Id}}", args.image], check=True)
+    return args
+
+
+def main():
+    args = parse_options()
+    os.umask(0o077)
+    subprocess.run(
+        ["docker", "image", "inspect", "--format", "{{.Id}}", args.image], check=True
+    )
     fixture = args.fixture.resolve(strict=True)
     inference = args.inference.resolve(strict=True)
     plan = json.loads((fixture / "plan.json").read_bytes())
@@ -48,10 +89,32 @@ def main():
         "code/scripts/home_swift_plugin.py",
     ):
         with (fixture / rel).open("rb") as file:
-            if hashlib.file_digest(file, "sha256").hexdigest() != plan["frozen_files"][rel]:
+            if (
+                hashlib.file_digest(file, "sha256").hexdigest()
+                != plan["frozen_files"][rel]
+            ):
                 raise ValueError("fixture hash mismatch: " + rel)
-    if not (inference / "venv").is_dir() or not (inference / "models/Qwen3.5-9B-Base").is_dir():
-        parser.error("base checkpoint or inference environment missing")
+    if (
+        not (inference / "venv").is_dir()
+        or not (inference / "models/Qwen3.5-9B-Base").is_dir()
+    ):
+        raise ValueError("base checkpoint or inference environment missing")
+    brightness_module = args.provider_file.with_name("home_brightness_preview.py")
+    if not args.provider_file.is_file() or not brightness_module.is_file():
+        raise ValueError(
+            "stage the decision provider and its brightness module together"
+        )
+    rows = json.loads((fixture / "bundle/records.json").read_bytes())
+    selected = [r for r in rows if r["id"] == args.row_id]
+    if (
+        len(selected) != 1
+        or selected[0]["model_input"]["state"]["home_profile"].get("synthetic")
+        is not True
+    ):
+        raise ValueError("profile must select a single synthetic fixture")
+    if args.check:
+        print("Home decision preview assets verified")
+        return
     home = Path.home()
     root = home / ".local/share/sudoedge/home-decision-9b"
     units = home / ".config/systemd/user"
@@ -65,11 +128,14 @@ def main():
     changed = set()
     for path in (
         args.provider_file,
+        brightness_module,
         source / "home-decision-worker.py",
         source / "home-decision-chat.py",
         source / "register-home-decision.py",
     ):
-        dest = root / ("home_decision_provider.py" if path == args.provider_file else path.name)
+        dest = root / (
+            "home_decision_provider.py" if path == args.provider_file else path.name
+        )
         if write_changed(dest, path.read_bytes()):
             changed.add(dest.name)
     config = {
@@ -78,7 +144,10 @@ def main():
         "image": args.image,
         "row_id": args.row_id,
     }
-    if not (root / "worker.json").exists() or json.loads((root / "worker.json").read_bytes()) != config:
+    if (
+        not (root / "worker.json").exists()
+        or json.loads((root / "worker.json").read_bytes()) != config
+    ):
         write_changed(root / "worker.json", json.dumps(config).encode())
         changed.add("worker.json")
     for path in (source / "home-decision").glob("sudoedge-home-decision*"):
@@ -88,7 +157,14 @@ def main():
         subprocess.run(["systemctl", "--user", *args], check=True)
 
     systemctl("daemon-reload")
-    if changed.intersection(("home_decision_provider.py", "home-decision-worker.py", "worker.json")):
+    if changed.intersection(
+        (
+            "home_decision_provider.py",
+            "home_brightness_preview.py",
+            "home-decision-worker.py",
+            "worker.json",
+        )
+    ):
         systemctl("try-restart", "sudoedge-home-decision.service")
     if "home-decision-chat.py" in changed:
         systemctl("try-restart", "sudoedge-home-decision-chat.service")

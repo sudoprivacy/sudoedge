@@ -48,4 +48,8 @@ export GPUSTACK_KEY
 echo "== 6/6 wire channels + sudocode (cloud key injected if SUDOROUTER_KEY set) =="
 scripts/configure.sh
 
+if [[ -n "${SUDOEDGE_HOME_DECISION_PROFILE:-}" ]]; then
+  python3 "$here/install-home-decision.py" --profile "$SUDOEDGE_HOME_DECISION_PROFILE"
+fi
+
 echo "== done — try:  scode --auth api-key --model qwen3-local \"...\" =="
