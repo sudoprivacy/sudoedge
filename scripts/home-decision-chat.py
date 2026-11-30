@@ -17,19 +17,13 @@ MAX_OUTPUT = 64 * 1024
 def decision_turn(query):
     if not isinstance(query, dict) or query.get("model") != MODEL:
         raise ValueError("unsupported model")
-    if query.get("tool_choice", "auto") not in ("none", "auto") or query.get(
-        "function_call", "auto"
-    ) not in (
+    if query.get("tool_choice", "auto") not in ("none", "auto") or query.get("function_call", "auto") not in (
         "none",
         "auto",
     ):
         raise ValueError("the decision preview cannot run tools")
     messages = query.get("messages")
-    if (
-        not isinstance(messages, list)
-        or not messages
-        or not isinstance(messages[-1], dict)
-    ):
+    if not isinstance(messages, list) or not messages or not isinstance(messages[-1], dict):
         raise ValueError("a user message is required")
     latest = messages[-1]
     if latest.get("role") != "user":
@@ -37,9 +31,7 @@ def decision_turn(query):
     content = latest.get("content")
     if isinstance(content, list):
         if not all(
-            isinstance(p, dict)
-            and p.get("type") == "text"
-            and isinstance(p.get("text"), str)
+            isinstance(p, dict) and p.get("type") == "text" and isinstance(p.get("text"), str)
             for p in content
         ):
             raise ValueError("a plain text request is required")
@@ -54,9 +46,7 @@ def decision_turn(query):
         if len(parts) != 1:
             raise ValueError("ambiguous user request")
         content = parts[0]
-    if isinstance(content, str) and content.startswith(
-        "[Application workspace context]\n"
-    ):
+    if isinstance(content, str) and content.startswith("[Application workspace context]\n"):
         # Moss wraps the first conversation turn in prepareFirstMessageForScode.
         marker = "\n\n[User Request]\n"
         if content.count(marker) != 1:
@@ -64,6 +54,27 @@ def decision_turn(query):
         content = content.split(marker, 1)[1]
     if not isinstance(content, str) or not 0 < len(content.strip()) <= 512:
         raise ValueError("a short lamp request is required")
+    # A site service supplies a single current observation for read-only scoring.
+    # End-user text never changes roles. This interface cannot authorize a write.
+    observed = [
+        m
+        for m in messages[:-1]
+        if isinstance(m, dict)
+        and m.get("role") == "system"
+        and isinstance(m.get("content"), str)
+        and m["content"].startswith("residential.lamp.observation.v1\n")
+    ]
+    if observed:
+        if len(messages) != 2 or len(observed) != 1:
+            raise ValueError("ambiguous observation")
+        return {
+            "model": MODEL,
+            "messages": [
+                {"role": "system", "content": observed[0]["content"]},
+                {"role": "user", "content": content},
+            ],
+            "stream": query.get("stream") is True,
+        }
     projected = []
     for earlier in reversed(messages[:-1]):
         if not isinstance(earlier, dict) or earlier.get("role") != "assistant":
@@ -73,9 +84,7 @@ def decision_turn(query):
             value = "".join(
                 p["text"]
                 for p in value
-                if isinstance(p, dict)
-                and p.get("type") == "text"
-                and isinstance(p.get("text"), str)
+                if isinstance(p, dict) and p.get("type") == "text" and isinstance(p.get("text"), str)
             )
         if not isinstance(value, str) or len(value) > 8192:
             continue
@@ -83,11 +92,7 @@ def decision_turn(query):
             receipt = json.loads(value)
         except ValueError:
             continue
-        if (
-            not isinstance(receipt, dict)
-            or receipt.get("mode") != "preview"
-            or receipt.get("model") != MODEL
-        ):
+        if not isinstance(receipt, dict) or receipt.get("mode") != "preview" or receipt.get("model") != MODEL:
             continue
         home, revision = receipt.get("preview_home"), receipt.get("preference_revision")
         if (
@@ -99,9 +104,7 @@ def decision_turn(query):
             projected.append(
                 {
                     "role": "assistant",
-                    "content": json.dumps(
-                        {"preview_home": home, "preference_revision": revision}
-                    ),
+                    "content": json.dumps({"preview_home": home, "preference_revision": revision}),
                 }
             )
             break
@@ -127,9 +130,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def dispatch(self, method):
         self.connection.settimeout(180)
-        if not hmac.compare_digest(
-            self.headers.get("Authorization", "").encode(), self.server.auth
-        ):
+        if not hmac.compare_digest(self.headers.get("Authorization", "").encode(), self.server.auth):
             return self.answer(401, b'{"error":{"message":"authentication required"}}')
         if (method, self.path) not in (
             ("GET", "/v1/models"),
@@ -140,24 +141,15 @@ class Handler(BaseHTTPRequestHandler):
         if method == "POST":
             try:
                 size = int(self.headers.get("Content-Length", "0"))
-                if (
-                    self.headers.get_content_type() != "application/json"
-                    or not 0 < size <= MAX_INPUT
-                ):
+                if self.headers.get_content_type() != "application/json" or not 0 < size <= MAX_INPUT:
                     raise ValueError("invalid request body")
-                body = json.dumps(
-                    decision_turn(json.loads(self.rfile.read(size)))
-                ).encode()
+                body = json.dumps(decision_turn(json.loads(self.rfile.read(size)))).encode()
             except (ValueError, TypeError) as error:
-                return self.answer(
-                    400, json.dumps({"error": {"message": str(error)[:120]}}).encode()
-                )
+                return self.answer(400, json.dumps({"error": {"message": str(error)[:120]}}).encode())
         else:
             return self.answer(
                 200,
-                json.dumps(
-                    {"object": "list", "data": [{"id": MODEL, "object": "model"}]}
-                ).encode(),
+                json.dumps({"object": "list", "data": [{"id": MODEL, "object": "model"}]}).encode(),
             )
         try:
             config = json.loads(self.server.router_config.read_bytes())
@@ -178,13 +170,9 @@ class Handler(BaseHTTPRequestHandler):
                     raise ValueError("invalid provider response")
                 self.answer(upstream.status, reply, upstream.headers.get_content_type())
         except urllib.error.HTTPError as error:
-            self.answer(
-                error.code, b'{"error":{"message":"local decision request failed"}}'
-            )
+            self.answer(error.code, b'{"error":{"message":"local decision request failed"}}')
         except (OSError, KeyError, ValueError):
-            self.answer(
-                502, b'{"error":{"message":"local decision provider unavailable"}}'
-            )
+            self.answer(502, b'{"error":{"message":"local decision provider unavailable"}}')
 
     def do_GET(self):
         self.dispatch("GET")

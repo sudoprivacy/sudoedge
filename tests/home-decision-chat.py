@@ -48,6 +48,16 @@ class DecisionChatTest(unittest.TestCase):
         for text in ("关掉灯", "我说的 [User Request] 是原话"):
             self.assertEqual(self.project(text)["messages"][0]["content"], text)
 
+    def test_observation_role_is_preserved_only_for_an_isolated_scoring_request(self):
+        content = 'residential.lamp.observation.v1\n{"power":false,"online":true}'
+        frame = {"role": "system", "content": content}
+        turn = {"role": "user", "content": "打开办公室演示灯"}
+        data = {"model": adapter.MODEL, "messages": [frame, turn]}
+        self.assertEqual(adapter.decision_turn(data)["messages"], [frame, turn])
+        self.assertEqual(self.project(content)["messages"], [{"role": "user", "content": content}])
+        with self.assertRaises(ValueError):
+            adapter.decision_turn({**data, "messages": [frame, frame, turn]})
+
     def test_carry_only_demo_reference_from_assistant_history(self):
         receipt = {
             "mode": "preview",

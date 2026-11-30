@@ -57,6 +57,7 @@ usage() {
 Usage: sudoedge status
        sudoedge connectivity [status|online|local|restore]
        sudoedge webui status
+       sudoedge webui install --assets DIR --install-dir DIR
        sudoedge model restore
 
 Connectivity changes require sudo. Status commands are read-only.
@@ -73,6 +74,10 @@ probe() {
   fi
 }
 webui_status() {
+  if [ -n "${SUDOEDGE_MOSSWORK_URL:-}" ]; then
+    probe MossWork "${SUDOEDGE_MOSSWORK_URL%/}/api/health/ready"
+    return
+  fi
   probe WebUI "${SUDOEDGE_WEBUI_URL:-http://127.0.0.1:26808}/health/live"
 }
 case "${1:-status}" in
@@ -82,7 +87,9 @@ case "${1:-status}" in
     connectivity status
     is_failed=0
     webui_status || is_failed=1
-    probe Moss "${SUDOEDGE_MOSS_URL:-http://127.0.0.1:43127}/healthz" || is_failed=1
+    if [ -z "${SUDOEDGE_MOSSWORK_URL:-}" ]; then
+      probe Moss "${SUDOEDGE_MOSS_URL:-http://127.0.0.1:43127}/healthz" || is_failed=1
+    fi
     probe Router "${SUDOEDGE_ROUTER_URL:-http://127.0.0.1:3000}/api/status" || is_failed=1
     exit "$is_failed"
     ;;
@@ -91,8 +98,16 @@ case "${1:-status}" in
     connectivity "${2:-status}"
     ;;
   webui)
-    [ "$#" -eq 2 ] && [ "$2" = status ] || { usage >&2; exit 2; }
-    webui_status
+    case "${2:-}" in
+      status) [ "$#" -eq 2 ] || { usage >&2; exit 2; }; webui_status ;;
+      install)
+        shift 2
+        stack="${SUDOSTACK_DEPLOY_ROOT:-$HOME/.local/share/sudostack/deploy/5b412431c8bb3e7892d32dd3219314f3c809ee53}"
+        tool="$stack/tools/deploy/mosswork_web.py"
+        printf '%s  %s\n' 'd92e918ce8c61e6edba79eccc81660c4e970c34a48bec77a51c3de77c190f8f9' "$tool" | sha256sum --check --status || { echo 'Install the pinned SudoStack MossWork tool first.' >&2; exit 1; }
+        exec python3 "$tool" install "$@" ;;
+      *) usage >&2; exit 2 ;;
+    esac
     ;;
   model)
     [ "$#" -eq 2 ] && [ "$2" = restore ] || { usage >&2; exit 2; }
