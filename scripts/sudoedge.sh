@@ -102,7 +102,7 @@ case "${1:-status}" in
       status) [ "$#" -eq 2 ] || { usage >&2; exit 2; }; webui_status ;;
       install)
         shift 2
-        stack="${SUDOSTACK_DEPLOY_ROOT:-$HOME/.local/share/sudostack/deploy/5b412431c8bb3e7892d32dd3219314f3c809ee53}"
+        stack="${SUDOSTACK_DEPLOY_ROOT:-$HOME/.local/share/sudostack/deploy/a09632928d3141f444197a5b7db509c929a596e6}"
         tool="$stack/tools/deploy/mosswork_web.py"
         printf '%s  %s\n' 'd92e918ce8c61e6edba79eccc81660c4e970c34a48bec77a51c3de77c190f8f9' "$tool" | sha256sum --check --status || { echo 'Install the pinned SudoStack MossWork tool first.' >&2; exit 1; }
         exec python3 "$tool" install "$@" ;;

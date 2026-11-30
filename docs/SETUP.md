@@ -7,6 +7,14 @@
 
 ## Residential 9B demo on a provisioned box
 
+The current browser product is MossWork. Use [the AMD64 WebUI setup](../README.md#residential-mosswork-webui)
+on the web host and provision the 9B on Spark. Serve the dashboard through the
+[shared HTTPS proxy](https://github.com/sudoprivacy/sudostack/blob/a09632928d3141f444197a5b7db509c929a596e6/tools/deploy/MossWork.Caddyfile).
+For the office demo, bind the authenticated conversation to the site executor
+using the [single-lamp runbook](https://github.com/sudoprivacy/local-decision-models/blob/d439de1/docs/office-yeelight-runbook.md).
+
+### Existing cohost preview
+
 With Moss and cohost available, stage the synthetic checkpoint package and one local asset profile. Run `python3 scripts/install-home-decision.py --profile /path/to/home-decision.json` to install and register the model in SudoWork. Append `--check` for an asset-only preflight. An existing full deployment can opt in to this step with `SUDOEDGE_HOME_DECISION_PROFILE`. See the [profile fields and browser test](HOME_DECISION_PREVIEW.md).
 
 ## Existing-runtime maintenance

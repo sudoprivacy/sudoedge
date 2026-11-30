@@ -26,7 +26,7 @@ their separately configured publication and data policies.
 ## Residential MossWork WebUI
 
 Use an AMD64 web host with the SudoStack MossWork release installer. The
-shared release entry is pinned to [SudoStack 5b41243](https://github.com/sudoprivacy/sudostack/tree/5b412431c8bb3e7892d32dd3219314f3c809ee53).
+shared release entry is pinned to [SudoStack a096329](https://github.com/sudoprivacy/sudostack/tree/a09632928d3141f444197a5b7db509c929a596e6).
 On the AMD64 host set `SUDOSTACK_DEPLOY_ROOT` to that checkout and run
 `sudoedge webui install --assets <release-dir> --install-dir <destination>`.
 Check a standalone local deployment with
