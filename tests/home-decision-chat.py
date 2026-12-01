@@ -58,6 +58,20 @@ class DecisionChatTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             adapter.decision_turn({**data, "messages": [frame, frame, turn]})
 
+    def test_device_query_remains_a_separate_system_message(self):
+        content = 'residential.device.query.v1\n{"device_kind":"motion_lux_sensor"}'
+        frame = {"role": "system", "content": content}
+        turn = {"role": "user", "content": "查询办公室移动照度传感器1的照度"}
+        self.assertEqual(
+            adapter.decision_turn({"model": adapter.MODEL, "messages": [frame, turn]})[
+                "messages"
+            ],
+            [frame, turn],
+        )
+        self.assertEqual(
+            self.project(content)["messages"], [{"role": "user", "content": content}]
+        )
+
     def test_carry_only_demo_reference_from_assistant_history(self):
         receipt = {
             "mode": "preview",

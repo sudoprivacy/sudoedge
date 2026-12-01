@@ -62,7 +62,10 @@ def decision_turn(query):
         if isinstance(m, dict)
         and m.get("role") == "system"
         and isinstance(m.get("content"), str)
-        and m["content"].startswith(("residential.lamp.observation.v1\n", "residential.curtain.observation.v1\n"))
+        and m["content"].startswith((
+            "residential.lamp.observation.v1\n", "residential.curtain.observation.v1\n",
+            "residential.device.query.v1\n",
+        ))
     ]
     if observed:
         if len(messages) != 2 or len(observed) != 1:
