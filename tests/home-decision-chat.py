@@ -72,6 +72,14 @@ class DecisionChatTest(unittest.TestCase):
             self.project(content)["messages"], [{"role": "user", "content": content}]
         )
 
+    def test_channel_observation_is_preserved_only_in_the_system_role(self):
+        content = 'residential.channel.observation.v1\n{"device_kind":"relay_channel","device_index":1,"channel":2,"online":true,"contact_closed":false}'
+        frame = {"role": "system", "content": content}
+        turn = {"role": "user", "content": "闭合办公室双路继电器1第2路触点"}
+        result = adapter.decision_turn({"model": adapter.MODEL, "messages": [frame, turn]})
+        self.assertEqual(result["messages"], [frame, turn])
+        self.assertEqual(self.project(content)["messages"], [{"role": "user", "content": content}])
+
     def test_carry_only_demo_reference_from_assistant_history(self):
         receipt = {
             "mode": "preview",

@@ -65,6 +65,7 @@ def decision_turn(query):
         and m["content"].startswith((
             "residential.lamp.observation.v1\n", "residential.curtain.observation.v1\n",
             "residential.device.query.v1\n",
+            "residential.channel.observation.v1\n",
         ))
     ]
     if observed:
