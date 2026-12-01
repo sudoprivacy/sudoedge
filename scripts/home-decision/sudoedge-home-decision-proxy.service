@@ -1,0 +1,6 @@
+[Unit]
+Description=Proxy into the isolated decision provider
+Requires=sudoedge-home-decision.service
+After=sudoedge-home-decision.service
+[Service]
+ExecStart=/usr/lib/systemd/systemd-socket-proxyd %h/.local/share/sudoedge/home-decision-9b/wire/model.sock

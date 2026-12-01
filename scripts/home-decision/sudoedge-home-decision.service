@@ -1,0 +1,9 @@
+[Unit]
+Description=Serve the local single-lamp decision checkpoint
+[Service]
+ExecStart=/usr/bin/python3 %h/.local/share/sudoedge/home-decision-9b/home-decision-worker.py
+ExecStop=-/usr/bin/docker stop -t 5 sudoedge-home-decision-9b
+Restart=on-failure
+RestartSec=10
+[Install]
+WantedBy=default.target

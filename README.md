@@ -23,7 +23,22 @@ by [sudostack](https://github.com/sudoprivacy/sudostack/blob/main/docs/design/co
 The development/office collaboration profile and core-business domain retain
 their separately configured publication and data policies.
 
-## The scenario
+## Residential MossWork WebUI
+
+Use an AMD64 web host with the SudoStack MossWork release installer. The
+shared release entry is pinned to [SudoStack a096329](https://github.com/sudoprivacy/sudostack/tree/a09632928d3141f444197a5b7db509c929a596e6).
+On the AMD64 host set `SUDOSTACK_DEPLOY_ROOT` to that checkout and run
+`sudoedge webui install --assets <release-dir> --install-dir <destination>`.
+Check a standalone local deployment with
+`python3 "$SUDOSTACK_DEPLOY_ROOT/tools/deploy/mosswork_web.py" inspect --profile profiles/mosswork-web.json`.
+The ARM64 Spark serves the local `home-decision-9b` model through its existing
+SudoRouter. Set `SUDOEDGE_MOSSWORK_URL` to the web service origin and run
+`sudoedge webui status` from the appliance. Operator traffic and the
+single-model private connection are separate from the browser login.
+Installations using the older cohost UI can still check that UI with
+the existing WebUI command until they select a MossWork origin.
+
+## Earlier cohost deployment
 
 ```mermaid
 flowchart LR

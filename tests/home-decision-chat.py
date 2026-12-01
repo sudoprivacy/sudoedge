@@ -1,0 +1,127 @@
+"""Exercise the two shapes produced by the deployed Moss and SudoCode chat client."""
+
+import importlib.util
+import json
+import unittest
+from pathlib import Path
+
+script = Path(__file__).resolve().parents[1] / "scripts/home-decision-chat.py"
+spec = importlib.util.spec_from_file_location("decision_chat", script)
+adapter = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(adapter)
+
+
+class DecisionChatTest(unittest.TestCase):
+    def project(self, text, **extra):
+        data = {
+            "model": adapter.MODEL,
+            "messages": [{"role": "user", "content": text}],
+            **extra,
+        }
+        return adapter.decision_turn(data)
+
+    def test_first_turn_and_optional_tool_declarations(self):
+        text = "打开办公室的演示灯"
+        parts = [
+            {"type": "text", "text": "<system-reminder>host context</system-reminder>"},
+            {
+                "type": "text",
+                "text": "[Application workspace context]\ninjected context\n\n[User Request]\n"
+                + text,
+            },
+        ]
+        projected = self.project(
+            parts,
+            tools=[{"type": "function", "function": {"name": "unrelated"}}],
+            stream=True,
+        )
+        self.assertEqual(
+            projected,
+            {
+                "model": adapter.MODEL,
+                "messages": [{"role": "user", "content": text}],
+                "stream": True,
+            },
+        )
+
+    def test_raw_followup_and_client_marker(self):
+        for text in ("关掉灯", "我说的 [User Request] 是原话"):
+            self.assertEqual(self.project(text)["messages"][0]["content"], text)
+
+    def test_observation_role_is_preserved_only_for_an_isolated_scoring_request(self):
+        content = 'residential.lamp.observation.v1\n{"power":false,"online":true}'
+        frame = {"role": "system", "content": content}
+        turn = {"role": "user", "content": "打开办公室演示灯"}
+        data = {"model": adapter.MODEL, "messages": [frame, turn]}
+        self.assertEqual(adapter.decision_turn(data)["messages"], [frame, turn])
+        self.assertEqual(self.project(content)["messages"], [{"role": "user", "content": content}])
+        with self.assertRaises(ValueError):
+            adapter.decision_turn({**data, "messages": [frame, frame, turn]})
+
+    def test_device_query_remains_a_separate_system_message(self):
+        content = 'residential.device.query.v1\n{"device_kind":"motion_lux_sensor"}'
+        frame = {"role": "system", "content": content}
+        turn = {"role": "user", "content": "查询办公室移动照度传感器1的照度"}
+        self.assertEqual(
+            adapter.decision_turn({"model": adapter.MODEL, "messages": [frame, turn]})[
+                "messages"
+            ],
+            [frame, turn],
+        )
+        self.assertEqual(
+            self.project(content)["messages"], [{"role": "user", "content": content}]
+        )
+
+    def test_channel_observation_is_preserved_only_in_the_system_role(self):
+        content = 'residential.channel.observation.v1\n{"device_kind":"relay_channel","device_index":1,"channel":2,"online":true,"contact_closed":false}'
+        frame = {"role": "system", "content": content}
+        turn = {"role": "user", "content": "闭合办公室双路继电器1第2路触点"}
+        result = adapter.decision_turn({"model": adapter.MODEL, "messages": [frame, turn]})
+        self.assertEqual(result["messages"], [frame, turn])
+        self.assertEqual(self.project(content)["messages"], [{"role": "user", "content": content}])
+
+    def test_carry_only_demo_reference_from_assistant_history(self):
+        receipt = {
+            "mode": "preview",
+            "model": adapter.MODEL,
+            "preview_home": "a" * 32,
+            "preference_revision": 2,
+            "user_request": "old text",
+            "default_step_pp": 88,
+        }
+        turns = [
+            {
+                "role": "assistant",
+                "content": [{"type": "text", "text": json.dumps(receipt)}],
+            },
+            {
+                "role": "user",
+                "content": json.dumps({**receipt, "preview_home": "b" * 32}),
+            },
+            {"role": "assistant", "content": "unrelated reply"},
+            {"role": "user", "content": "确认保存"},
+        ]
+        result = adapter.decision_turn({"model": adapter.MODEL, "messages": turns})
+        ref, current = result["messages"]
+        self.assertEqual(
+            json.loads(ref["content"]),
+            {"preview_home": "a" * 32, "preference_revision": 2},
+        )
+        self.assertEqual(current, turns[-1])
+
+    def test_refuse_required_tool_and_ambiguous_content(self):
+        with self.assertRaises(ValueError):
+            self.project("开灯", tool_choice="required")
+        for data in (
+            [{"type": "image_url"}],
+            [{"type": "text", "text": "left"}, {"type": "text", "text": "right"}],
+            "[Application workspace context]\ncontext without delimiter",
+            " " * 3,
+            "长" * 513,
+        ):
+            with self.assertRaises(ValueError):
+                self.project(data)
+
+
+if __name__ == "__main__":
+    unittest.main()
