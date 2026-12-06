@@ -62,15 +62,17 @@ def decision_turn(query):
         if isinstance(m, dict)
         and m.get("role") == "system"
         and isinstance(m.get("content"), str)
-        and m["content"].startswith((
-            "residential.lamp.observation.v1\n", "residential.curtain.observation.v1\n",
-            "residential.device.query.v1\n",
-            "residential.channel.observation.v1\n",
-        ))
+        and m["content"].startswith("residential.")
     ]
     if observed:
         if len(messages) != 2 or len(observed) != 1:
             raise ValueError("ambiguous observation")
+        if not observed[0]["content"].startswith((
+            "residential.lamp.observation.v1\n", "residential.curtain.observation.v1\n",
+            "residential.device.query.v1\n", "residential.channel.observation.v1\n",
+            "residential.room.observation.v1\n", "residential.room.observation.v2\n",
+        )):
+            raise ValueError("unsupported residential observation schema")
         return {
             "model": MODEL,
             "messages": [
