@@ -71,6 +71,7 @@ def decision_turn(query):
             "residential.lamp.observation.v1\n", "residential.curtain.observation.v1\n",
             "residential.device.query.v1\n", "residential.channel.observation.v1\n",
             "residential.room.observation.v1\n", "residential.room.observation.v2\n", "residential.room.observation.v3\n",
+            "residential.room.observation.v4\n",
         )):
             raise ValueError("unsupported residential observation schema")
         return {
