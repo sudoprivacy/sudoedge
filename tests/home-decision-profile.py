@@ -33,6 +33,13 @@ class ProfileTest(unittest.TestCase):
                 for part in ("--" + key.replace("_", "-"), val)
             ]
             self.assertEqual(setup.parse_options(options).image, parsed.image)
+            self.assertFalse(parsed.prefill_graph)
+            self.assertTrue(setup.parse_options(options + ["--prefill-graph"]).prefill_graph)
+            profile.write_text(json.dumps({**values, "prefill_graph": True}))
+            self.assertTrue(setup.parse_options(["--profile", str(profile)]).prefill_graph)
+            profile.write_text(json.dumps({**values, "prefill_graph": "yes"}))
+            with self.assertRaises(SystemExit):
+                setup.parse_options(["--profile", str(profile)])
             self.assertFalse(parsed.expand_nf4)
             self.assertFalse(parsed.last_token_readout)
             self.assertTrue(setup.parse_options(options + ["--last-token-readout"]).last_token_readout)

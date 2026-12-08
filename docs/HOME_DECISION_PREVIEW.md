@@ -14,6 +14,8 @@ For the validated Spark NF4 checkpoint, the profile also accepts `"expand_nf4": 
 
 The Qwen3.5 JEV provider also accepts the optional profile field `"last_token_readout": true` or CLI flag `--last-token-readout`. It encodes the full request and projects the vocabulary at the final token for left-padded inputs of 900 tokens or more. Shorter requests use the ordinary vocabulary projection. Leave the field absent when using an older provider.
 
+The optional `"prefill_graph": true` profile field or `--prefill-graph` enables CUDA graph replay for Qwen3.5 single-request prefill. Stage `home_prefill_graph.py` beside the matching provider, with `licenses/transformers-LICENSE.txt`. The worker checks the installed Transformers fallback implementation at startup. It captures the existing row operations on the first request for each supported shape and retains up to twelve captures per model instance. Measure both first-use and warm latency before enabling it on a new GPU.
+
 ```json
 {
   "provider_file": "local-decision-models/scripts/home_decision_provider.py",

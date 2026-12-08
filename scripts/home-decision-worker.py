@@ -44,6 +44,8 @@ def main():
         (root / "home_brightness_preview.py", "/app/home_brightness_preview.py", False),
         *([(root / "home_room_selection.py", "/app/home_room_selection.py", False)]
           if config.get("room_selection") is True else []),
+        *([(root / "home_prefill_graph.py", "/app/home_prefill_graph.py", False)]
+          if config.get("prefill_graph") is True else []),
         (root / "channel.key", "/app/channel.key", False),
         (root / "wire", "/wire", True),
         (root / "cache", "/cache", True),
@@ -102,6 +104,8 @@ def main():
         argv.append("--expand-nf4")
     if config.get("last_token_readout") is True:
         argv.append("--last-token-readout")
+    if config.get("prefill_graph") is True:
+        argv.append("--prefill-graph")
     os.execvp(argv[0], argv)
 
 
