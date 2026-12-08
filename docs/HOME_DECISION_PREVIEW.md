@@ -12,7 +12,7 @@ On a dedicated demo GPU, set `"idle_seconds": 0` in the profile to load the chec
 
 For the validated Spark NF4 checkpoint, the profile also accepts `"expand_nf4": true` (explicit install option `--expand-nf4`). Use a provider that supports this option. It expands the loaded quantized weights to BF16 once at startup. In the office measurement the resident tensors used about 21 GiB, up from 8 GiB with the default layout. Leave the option off when that memory is needed elsewhere. Check a warm model request after the service restarts.
 
-The Qwen3.5 JEV provider also accepts the optional profile field `"last_token_readout": true` or CLI flag `--last-token-readout`. It encodes the full request and projects the vocabulary at the final token for left-padded inference. Leave the field absent when using an older provider.
+The Qwen3.5 JEV provider also accepts the optional profile field `"last_token_readout": true` or CLI flag `--last-token-readout`. It encodes the full request and projects the vocabulary at the final token for left-padded inputs of 900 tokens or more. Shorter requests use the ordinary vocabulary projection. Leave the field absent when using an older provider.
 
 ```json
 {
