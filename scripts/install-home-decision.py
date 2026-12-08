@@ -33,6 +33,7 @@ def parse_options(argv=None):
     parser.add_argument("--image")
     parser.add_argument("--idle-seconds", type=int, help="Zero preloads the checkpoint and keeps it resident")
     parser.add_argument("--expand-nf4", action="store_true", help="Expand frozen NF4 weights in GPU memory at startup")
+    parser.add_argument("--last-token-readout", action="store_true", help="Project just the readout token for JEV scoring")
     parser.add_argument(
         "--profile",
         type=Path,
@@ -44,7 +45,7 @@ def parse_options(argv=None):
     args = parser.parse_args(argv)
     keys = ("provider_file", "fixture", "inference", "row_id", "image")
     explicit = [getattr(args, k) is not None for k in keys]
-    if args.profile and (any(explicit) or args.idle_seconds is not None or args.expand_nf4):
+    if args.profile and (any(explicit) or args.idle_seconds is not None or args.expand_nf4 or args.last_token_readout):
         parser.error("choose a profile or explicit asset options")
     if not any(explicit):
         profile = (
@@ -57,13 +58,15 @@ def parse_options(argv=None):
         config = json.loads(profile.read_bytes())
         if (
             not isinstance(config, dict)
-            or not set(keys) <= set(config) <= set(keys) | {"idle_seconds", "expand_nf4"}
+            or not set(keys) <= set(config) <= set(keys) | {"idle_seconds", "expand_nf4", "last_token_readout"}
             or not all(isinstance(config[k], str) and config[k].strip() for k in keys)
             or type(config.get("expand_nf4", False)) is not bool
+            or type(config.get("last_token_readout", False)) is not bool
         ):
             parser.error("invalid home-decision profile fields")
         args.idle_seconds = config.get("idle_seconds", args.idle_seconds)
         args.expand_nf4 = config.get("expand_nf4", args.expand_nf4)
+        args.last_token_readout = config.get("last_token_readout", args.last_token_readout)
         for k in keys:
             v = config[k]
             setattr(
@@ -160,6 +163,8 @@ def main():
         config["idle_seconds"] = args.idle_seconds
     if args.expand_nf4:
         config["expand_nf4"] = True
+    if args.last_token_readout:
+        config["last_token_readout"] = True
     if (
         not (root / "worker.json").exists()
         or json.loads((root / "worker.json").read_bytes()) != config

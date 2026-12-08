@@ -34,6 +34,13 @@ class ProfileTest(unittest.TestCase):
             ]
             self.assertEqual(setup.parse_options(options).image, parsed.image)
             self.assertFalse(parsed.expand_nf4)
+            self.assertFalse(parsed.last_token_readout)
+            self.assertTrue(setup.parse_options(options + ["--last-token-readout"]).last_token_readout)
+            profile.write_text(json.dumps({**values, "last_token_readout": True}))
+            self.assertTrue(setup.parse_options(["--profile", str(profile)]).last_token_readout)
+            profile.write_text(json.dumps({**values, "last_token_readout": "false"}))
+            with self.assertRaises(SystemExit):
+                setup.parse_options(["--profile", str(profile)])
             self.assertTrue(setup.parse_options(options + ["--expand-nf4"]).expand_nf4)
             profile.write_text(json.dumps({**values, "expand_nf4": True}))
             self.assertTrue(setup.parse_options(["--profile", str(profile)]).expand_nf4)

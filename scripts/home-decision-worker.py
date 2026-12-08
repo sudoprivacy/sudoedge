@@ -100,6 +100,8 @@ def main():
         argv += ["--idle-seconds", str(seconds)]
     if config.get("expand_nf4") is True:
         argv.append("--expand-nf4")
+    if config.get("last_token_readout") is True:
+        argv.append("--last-token-readout")
     os.execvp(argv[0], argv)
 
 
