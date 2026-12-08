@@ -3,7 +3,9 @@
 import argparse
 import hmac
 import json
+import logging
 import re
+import time
 import urllib.error
 import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -122,6 +124,28 @@ def decision_turn(query):
     }
 
 
+def observation_metrics(turn):
+    """Summarize the model input without recording user text, device names or readings."""
+    first = turn["messages"][0]
+    if first["role"] != "system":
+        return "chat", 0, 0
+    schema, _, payload = first["content"].partition("\n")
+    if not re.fullmatch(r"residential\.(?:room|lamp|curtain|device|channel)\.(?:observation|query)\.v[1-3]", schema):
+        return "other", 0, 0
+    if not schema.startswith("residential.room."):
+        return schema, 0, 0
+    try:
+        room = json.loads(payload)
+    except (ValueError, RecursionError):
+        return schema, 0, 0
+    devices = room.get("devices") if isinstance(room, dict) else None
+    if not isinstance(devices, list):
+        return schema, 0, 0
+    readings = sum(isinstance(row, dict) and isinstance(row.get("state"), dict)
+                   and type(row["state"].get("backlight_on")) is bool for row in devices)
+    return schema, len(devices), readings
+
+
 class Handler(BaseHTTPRequestHandler):
     def log_message(self, *args):
         pass
@@ -149,7 +173,8 @@ class Handler(BaseHTTPRequestHandler):
                 size = int(self.headers.get("Content-Length", "0"))
                 if self.headers.get_content_type() != "application/json" or not 0 < size <= MAX_INPUT:
                     raise ValueError("invalid request body")
-                body = json.dumps(decision_turn(json.loads(self.rfile.read(size)))).encode()
+                turn = decision_turn(json.loads(self.rfile.read(size)))
+                body = json.dumps(turn).encode()
             except (ValueError, TypeError) as error:
                 return self.answer(400, json.dumps({"error": {"message": str(error)[:120]}}).encode())
         else:
@@ -170,10 +195,17 @@ class Handler(BaseHTTPRequestHandler):
                     "Content-Type": "application/json",
                 },
             )
+            started = time.perf_counter()
             with self.server.opener.open(request, timeout=155) as upstream:
                 reply = upstream.read(MAX_OUTPUT + 1)
                 if len(reply) > MAX_OUTPUT:
                     raise ValueError("invalid provider response")
+                elapsed = round((time.perf_counter() - started) * 1000)
+                schema, count, indicators = observation_metrics(turn)
+                logging.getLogger(__name__).info(
+                    "decision_request schema=%s devices=%d backlight_fields=%d upstream_ms=%d status=%d",
+                    schema, count, indicators, elapsed, upstream.status,
+                )
                 self.answer(upstream.status, reply, upstream.headers.get_content_type())
         except urllib.error.HTTPError as error:
             self.answer(error.code, b'{"error":{"message":"local decision request failed"}}')
@@ -188,6 +220,7 @@ class Handler(BaseHTTPRequestHandler):
 
 
 if __name__ == "__main__":
+    logging.basicConfig(level=logging.INFO, format="%(message)s")
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--key-file", type=Path, required=True)
     parser.add_argument("--router-config", type=Path, required=True)

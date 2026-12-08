@@ -20,6 +20,22 @@ class DecisionChatTest(unittest.TestCase):
         }
         return adapter.decision_turn(data)
 
+    def test_metrics_count_only_observed_fields_and_never_log_message_values(self):
+        source = {"devices": [
+            {"label": "private fixture", "state": {"backlight_on": False}},
+            {"state": {"backlight_on": True}}, {"state": {"backlight_on": None}},
+            {"state": {"backlight_on": 1}}, {},
+        ]}
+        def fields(header, data):
+            return adapter.observation_metrics({"messages": [
+                {"role": "system", "content": header + "\n" + data}, {"role": "user", "content": "private request"}
+            ]})
+        schema = "residential.room.observation.v2"
+        self.assertEqual(fields(schema, json.dumps(source)), (schema, 5, 2))
+        self.assertEqual(fields(schema, "{"), (schema, 0, 0))
+        self.assertEqual(fields("private header", "secret"), ("other", 0, 0))
+        self.assertEqual(adapter.observation_metrics(self.project("private request")), ("chat", 0, 0))
+
     def test_first_turn_and_optional_tool_declarations(self):
         text = "打开办公室的演示灯"
         parts = [
