@@ -10,6 +10,8 @@ For repeated installations place `home_decision_provider.py` and `home_brightnes
 
 On a dedicated demo GPU, set `"idle_seconds": 0` in the profile to load the checkpoint before the service starts accepting requests and keep it resident. This requires a provider that implements zero retention as resident mode. Omitting the option preserves the provider default. The office worker reports checkpoint loading time separately from room inference.
 
+For the validated Spark NF4 checkpoint, the profile also accepts `"expand_nf4": true` (explicit install option `--expand-nf4`). Use a provider that supports this option. It expands the loaded quantized weights to BF16 once at startup. In the office measurement the resident tensors used about 21 GiB, up from 8 GiB with the default layout. Leave the option off when that memory is needed elsewhere. Check a warm model request after the service restarts.
+
 ```json
 {
   "provider_file": "local-decision-models/scripts/home_decision_provider.py",
