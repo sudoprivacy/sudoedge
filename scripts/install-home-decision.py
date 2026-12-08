@@ -31,6 +31,7 @@ def parse_options(argv=None):
         parser.add_argument("--" + key, type=Path)
     parser.add_argument("--row-id")
     parser.add_argument("--image")
+    parser.add_argument("--idle-seconds", type=int, help="Zero preloads the checkpoint and keeps it resident")
     parser.add_argument(
         "--profile",
         type=Path,
@@ -42,7 +43,7 @@ def parse_options(argv=None):
     args = parser.parse_args(argv)
     keys = ("provider_file", "fixture", "inference", "row_id", "image")
     explicit = [getattr(args, k) is not None for k in keys]
-    if args.profile and any(explicit):
+    if args.profile and (any(explicit) or args.idle_seconds is not None):
         parser.error("choose a profile or explicit asset options")
     if not any(explicit):
         profile = (
@@ -55,11 +56,13 @@ def parse_options(argv=None):
         config = json.loads(profile.read_bytes())
         if (
             not isinstance(config, dict)
-            or set(config) != set(keys)
-            or not all(isinstance(v, str) and v.strip() for v in config.values())
+            or not set(keys) <= set(config) <= set(keys) | {"idle_seconds"}
+            or not all(isinstance(config[k], str) and config[k].strip() for k in keys)
         ):
             parser.error("invalid home-decision profile fields")
-        for k, v in config.items():
+        args.idle_seconds = config.get("idle_seconds", args.idle_seconds)
+        for k in keys:
+            v = config[k]
             setattr(
                 args, k, profile.parent / Path(v).expanduser() if k in keys[:3] else v
             )
@@ -67,6 +70,8 @@ def parse_options(argv=None):
         parser.error("all five asset options are required without a profile")
     if not re.fullmatch("sha256:[0-9a-f]{64}", args.image):
         parser.error("supply the pinned local inference image digest")
+    if args.idle_seconds is not None and (type(args.idle_seconds) is not int or args.idle_seconds < 0):
+        parser.error("idle_seconds must be a nonnegative integer")
     return args
 
 
@@ -100,6 +105,7 @@ def main():
     ):
         raise ValueError("base checkpoint or inference environment missing")
     brightness_module = args.provider_file.with_name("home_brightness_preview.py")
+    room_module = args.provider_file.with_name("home_room_selection.py")
     if not args.provider_file.is_file() or not brightness_module.is_file():
         raise ValueError(
             "stage the decision provider and its brightness module together"
@@ -129,6 +135,7 @@ def main():
     for path in (
         args.provider_file,
         brightness_module,
+        *([room_module] if room_module.is_file() else []),
         source / "home-decision-worker.py",
         source / "home-decision-chat.py",
         source / "register-home-decision.py",
@@ -144,6 +151,10 @@ def main():
         "image": args.image,
         "row_id": args.row_id,
     }
+    if room_module.is_file():
+        config["room_selection"] = True
+    if args.idle_seconds is not None:
+        config["idle_seconds"] = args.idle_seconds
     if (
         not (root / "worker.json").exists()
         or json.loads((root / "worker.json").read_bytes()) != config
@@ -160,6 +171,7 @@ def main():
     if changed.intersection(
         (
             "home_decision_provider.py",
+            "home_room_selection.py",
             "home_brightness_preview.py",
             "home-decision-worker.py",
             "worker.json",

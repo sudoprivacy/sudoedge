@@ -42,6 +42,8 @@ def main():
         (fixture / "code/scripts", "/fixture/scripts", False),
         (root / "home_decision_provider.py", "/app/provider.py", False),
         (root / "home_brightness_preview.py", "/app/home_brightness_preview.py", False),
+        *([(root / "home_room_selection.py", "/app/home_room_selection.py", False)]
+          if config.get("room_selection") is True else []),
         (root / "channel.key", "/app/channel.key", False),
         (root / "wire", "/wire", True),
         (root / "cache", "/cache", True),
@@ -91,6 +93,11 @@ def main():
         "--key-file",
         "/app/channel.key",
     ]
+    if "idle_seconds" in config:
+        seconds = config["idle_seconds"]
+        if type(seconds) is not int or seconds < 0:
+            raise ValueError("Invalid checkpoint retention")
+        argv += ["--idle-seconds", str(seconds)]
     os.execvp(argv[0], argv)
 
 

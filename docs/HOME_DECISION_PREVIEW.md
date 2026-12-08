@@ -6,7 +6,9 @@ The SudoWork model `home-decision-9b` scores the newest user turn locally. Power
 
 Use the appliance deployment account. Supply the exported synthetic experiment used by the adjacent `local-decision-models` project, its pinned inference image already present on the box, and the provider from that project's `scripts/home_decision_provider.py`. Keep the model, fixture, row identifier and channel credentials outside Git.
 
-For repeated installations place `home_decision_provider.py` and `home_brightness_preview.py` together. Stage this profile beside the exported assets, or at `~/.config/sudoedge/home-decision.json`. Replace the example values with the paths and digest supplied by the package owner. Relative paths resolve against the profile directory.
+For repeated installations place `home_decision_provider.py` and `home_brightness_preview.py` together. Include the matching `home_room_selection.py` for an office installation. Stage this profile beside the exported assets, or at `~/.config/sudoedge/home-decision.json`. Replace the example values with the paths and digest supplied by the package owner. Relative paths resolve against the profile directory.
+
+On a dedicated demo GPU, set `"idle_seconds": 0` in the profile to load the checkpoint before the service starts accepting requests and keep it resident. This requires a provider that implements zero retention as resident mode. Omitting the option preserves the provider default. The office worker reports checkpoint loading time separately from room inference.
 
 ```json
 {
