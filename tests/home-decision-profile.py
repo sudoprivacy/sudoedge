@@ -33,6 +33,13 @@ class ProfileTest(unittest.TestCase):
                 for part in ("--" + key.replace("_", "-"), val)
             ]
             self.assertEqual(setup.parse_options(options).image, parsed.image)
+            self.assertFalse(parsed.expand_nf4)
+            self.assertTrue(setup.parse_options(options + ["--expand-nf4"]).expand_nf4)
+            profile.write_text(json.dumps({**values, "expand_nf4": True}))
+            self.assertTrue(setup.parse_options(["--profile", str(profile)]).expand_nf4)
+            profile.write_text(json.dumps({**values, "expand_nf4": "true"}))
+            with self.assertRaises(SystemExit):
+                setup.parse_options(["--profile", str(profile)])
             self.assertEqual(setup.parse_options(options + ["--idle-seconds", "0"]).idle_seconds, 0)
             profile.write_text(json.dumps({**values, "idle_seconds": 0}))
             self.assertEqual(setup.parse_options(["--profile", str(profile)]).idle_seconds, 0)

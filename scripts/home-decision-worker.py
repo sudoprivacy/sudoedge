@@ -98,6 +98,8 @@ def main():
         if type(seconds) is not int or seconds < 0:
             raise ValueError("Invalid checkpoint retention")
         argv += ["--idle-seconds", str(seconds)]
+    if config.get("expand_nf4") is True:
+        argv.append("--expand-nf4")
     os.execvp(argv[0], argv)
 
 
