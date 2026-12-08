@@ -70,6 +70,7 @@ def main():
         "XDG_CACHE_HOME": "/cache",
         "TRITON_CACHE_DIR": "/cache/triton",
         "CUDA_CACHE_PATH": "/cache/cuda",
+        "CUPY_CACHE_DIR": "/cache/cupy",
         "PYTHONPATH": "/fixture/scripts",
     }
     for name, value in env.items():
