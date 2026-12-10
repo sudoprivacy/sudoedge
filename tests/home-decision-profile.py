@@ -3,6 +3,7 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 script = Path(__file__).resolve().parents[1] / "scripts/install-home-decision.py"
 spec = importlib.util.spec_from_file_location("home_setup", script)
@@ -11,6 +12,28 @@ spec.loader.exec_module(setup)
 
 
 class ProfileTest(unittest.TestCase):
+    def test_worker_mounts_choice_module_only_when_requested(self):
+        spec = importlib.util.spec_from_file_location("home_worker", script.with_name("home-decision-worker.py"))
+        worker = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(worker)
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            config = {"fixture": folder, "inference": folder, "image": "test", "row_id": "test"}
+            for enabled in (False, True):
+                if enabled:
+                    config["choice_readout"] = True
+                (root / "worker.json").write_text(json.dumps(config))
+                with patch.object(worker, "__file__", str(root / "worker.py")), \
+                     patch.object(worker.os, "getuid", return_value=1000, create=True), \
+                     patch.object(worker.os, "getgid", return_value=1000, create=True), \
+                     patch.object(worker.os, "execvp") as execute:
+                    worker.main()
+                executable, argv = execute.call_args.args
+                self.assertEqual(executable, "docker")
+                mount = f"type=bind,src={root / 'home_jev_choice_readout.py'},dst=/app/home_jev_choice_readout.py,readonly"
+                self.assertEqual(mount in argv, enabled)
+                self.assertEqual("--choice-readout" in argv, enabled)
+
     def test_profile_relative_paths_and_explicit_mode(self):
         with tempfile.TemporaryDirectory() as folder:
             profile = Path(folder) / "home.json"
@@ -42,6 +65,13 @@ class ProfileTest(unittest.TestCase):
                 setup.parse_options(["--profile", str(profile)])
             self.assertFalse(parsed.expand_nf4)
             self.assertFalse(parsed.last_token_readout)
+            self.assertFalse(parsed.choice_readout)
+            self.assertTrue(setup.parse_options(options + ["--choice-readout"]).choice_readout)
+            profile.write_text(json.dumps({**values, "choice_readout": True}))
+            self.assertTrue(setup.parse_options(["--profile", str(profile)]).choice_readout)
+            profile.write_text(json.dumps({**values, "choice_readout": "false"}))
+            with self.assertRaises(SystemExit):
+                setup.parse_options(["--profile", str(profile)])
             self.assertTrue(setup.parse_options(options + ["--last-token-readout"]).last_token_readout)
             profile.write_text(json.dumps({**values, "last_token_readout": True}))
             self.assertTrue(setup.parse_options(["--profile", str(profile)]).last_token_readout)

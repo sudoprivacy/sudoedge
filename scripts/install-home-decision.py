@@ -34,6 +34,7 @@ def parse_options(argv=None):
     parser.add_argument("--idle-seconds", type=int, help="Zero preloads the checkpoint and keeps it resident")
     parser.add_argument("--expand-nf4", action="store_true", help="Expand frozen NF4 weights in GPU memory at startup")
     parser.add_argument("--last-token-readout", action="store_true", help="Project just the readout token for JEV scoring")
+    parser.add_argument("--choice-readout", action="store_true", help="Project the active JEV choice vocabulary")
     parser.add_argument("--prefill-graph", action="store_true", help="Use the opt-in Qwen3.5 prefill CUDA graph")
     parser.add_argument(
         "--profile",
@@ -46,7 +47,8 @@ def parse_options(argv=None):
     args = parser.parse_args(argv)
     keys = ("provider_file", "fixture", "inference", "row_id", "image")
     explicit = [getattr(args, k) is not None for k in keys]
-    if args.profile and (any(explicit) or args.idle_seconds is not None or args.expand_nf4 or args.last_token_readout or args.prefill_graph):
+    if args.profile and (any(explicit) or args.idle_seconds is not None or args.expand_nf4
+                         or args.last_token_readout or args.prefill_graph or args.choice_readout):
         parser.error("choose a profile or explicit asset options")
     if not any(explicit):
         profile = (
@@ -59,17 +61,20 @@ def parse_options(argv=None):
         config = json.loads(profile.read_bytes())
         if (
             not isinstance(config, dict)
-            or not set(keys) <= set(config) <= set(keys) | {"idle_seconds", "expand_nf4", "last_token_readout", "prefill_graph"}
+            or not set(keys) <= set(config) <= set(keys) | {
+                "idle_seconds", "expand_nf4", "last_token_readout", "prefill_graph", "choice_readout"}
             or not all(isinstance(config[k], str) and config[k].strip() for k in keys)
             or type(config.get("expand_nf4", False)) is not bool
             or type(config.get("last_token_readout", False)) is not bool
             or type(config.get("prefill_graph", False)) is not bool
+            or type(config.get("choice_readout", False)) is not bool
         ):
             parser.error("invalid home-decision profile fields")
         args.idle_seconds = config.get("idle_seconds", args.idle_seconds)
         args.expand_nf4 = config.get("expand_nf4", args.expand_nf4)
         args.last_token_readout = config.get("last_token_readout", args.last_token_readout)
         args.prefill_graph = config.get("prefill_graph", args.prefill_graph)
+        args.choice_readout = config.get("choice_readout", args.choice_readout)
         for k in keys:
             v = config[k]
             setattr(
@@ -116,6 +121,9 @@ def main():
     brightness_module = args.provider_file.with_name("home_brightness_preview.py")
     room_module = args.provider_file.with_name("home_room_selection.py")
     graph_module = args.provider_file.with_name("home_prefill_graph.py")
+    choice_module = args.provider_file.with_name("home_jev_choice_readout.py")
+    if args.choice_readout and not choice_module.is_file():
+        raise ValueError("stage the JEV choice readout module beside the matching provider")
     graph_license = args.provider_file.parent / "licenses" / "transformers-LICENSE.txt"
     if args.prefill_graph and not (graph_module.is_file() and graph_license.is_file()):
         raise ValueError("stage the prefill graph module and its Transformers license beside the provider")
@@ -152,6 +160,7 @@ def main():
         args.provider_file,
         brightness_module,
         *([graph_module] if args.prefill_graph else []),
+        *([choice_module] if args.choice_readout else []),
         *([room_module] if room_module.is_file() else []),
         source / "home-decision-worker.py",
         source / "home-decision-chat.py",
@@ -178,6 +187,8 @@ def main():
         config["last_token_readout"] = True
     if args.prefill_graph:
         config["prefill_graph"] = True
+    if args.choice_readout:
+        config["choice_readout"] = True
     if (
         not (root / "worker.json").exists()
         or json.loads((root / "worker.json").read_bytes()) != config
@@ -197,6 +208,7 @@ def main():
             "home_room_selection.py",
             "home_brightness_preview.py",
             "home_prefill_graph.py",
+            "home_jev_choice_readout.py",
             "home-decision-worker.py",
             "worker.json",
         )
