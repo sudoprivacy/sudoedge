@@ -46,7 +46,19 @@ class ProfileTest(unittest.TestCase):
             root = Path(folder)
             for name in setup.ROOM_HISTORY_MODULES:
                 (root / (name + ".py")).write_bytes(name.encode())
-            package, files = setup.history_package(root / "provider.py")
+            provider = root / "provider.py"
+            provider.write_bytes(b'residential.room.observation.v4')
+            package, files = setup.history_package(provider)
+            self.assertNotIn("home_room_brightness.py", files)
+            provider.write_bytes(b'residential.room.observation.v5')
+            with self.assertRaises(FileNotFoundError):
+                setup.history_package(provider)
+            (root / "home_room_brightness.py").write_bytes(b"brightness module")
+            modern, files = setup.history_package(provider)
+            self.assertIn("home_room_brightness.py", files)
+            self.assertNotEqual(package, modern)
+            provider.write_bytes(b'residential.room.observation.v4')
+            package, files = setup.history_package(provider)
             self.assertIn("home_target_score.py", files)
             self.assertIn("home_room_selection_v3.py", files)
             self.assertEqual(package, setup.history_package(root / "provider.py")[0])

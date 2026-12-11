@@ -19,7 +19,7 @@ RESIDENTIAL_SCHEMAS = frozenset({
     "residential.lamp.observation.v1", "residential.curtain.observation.v1",
     "residential.device.query.v1", "residential.channel.observation.v1",
     "residential.room.observation.v1", "residential.room.observation.v2", "residential.room.observation.v3",
-    "residential.room.observation.v4", "residential.request.purpose.v1",
+    "residential.room.observation.v4", "residential.room.observation.v5", "residential.request.purpose.v1",
 })
 
 
