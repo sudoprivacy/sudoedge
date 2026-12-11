@@ -98,10 +98,10 @@ class DecisionChatTest(unittest.TestCase):
 
     def test_room_inventory_version_preserves_the_original_role_and_utterance(self):
         turn = {"role": "user", "content": "房间里装了哪些设备？"}
-        for version in (1, 2, 3, 4, 5, 6):
+        for version in (1, 2, 3, 4, 5, 6, 7):
             frame = {"role": "system", "content": f"residential.room.observation.v{version}\n{{}}"}
             query = {"model": adapter.MODEL, "messages": [frame, turn]}
-            if version == 6:
+            if version == 7:
                 with self.assertRaisesRegex(ValueError, "unsupported residential observation"):
                     adapter.decision_turn(query)
             else:
@@ -111,6 +111,8 @@ class DecisionChatTest(unittest.TestCase):
     def test_history_and_purpose_frames_forward_raw_employee_text(self):
         text = "[Application workspace context]\n这是员工输入的原文，并非客户端包装。  "
         for schema, observation in (
+            ("residential.room.observation.v6", {"devices": [], "completed_power_changes": [], "latest_change": None,
+                                                "brightness_request": {"step_pp": 10, "amounts": []}}),
             ("residential.room.observation.v5", {"devices": [], "completed_power_changes": [], "latest_change": None,
                                                 "brightness_request": {"step_pp": 10, "amounts": []}}),
             ("residential.room.observation.v4", {"devices": [], "completed_power_changes": [], "latest_change": None}),
