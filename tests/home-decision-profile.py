@@ -38,6 +38,46 @@ class ProfileTest(unittest.TestCase):
                 self.assertEqual(f"type=bind,src={root / 'trained'},dst=/fixture/curtain-intent,readonly" in argv, enabled)
                 self.assertEqual("--curtain-adapter" in argv, enabled)
 
+    def test_room_history_profile_pins_modules_and_mounts_both_checkpoints(self):
+        spec = importlib.util.spec_from_file_location("home_worker", script.with_name("home-decision-worker.py"))
+        worker = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(worker)
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            for name in setup.ROOM_HISTORY_MODULES:
+                (root / (name + ".py")).write_bytes(name.encode())
+            package, files = setup.history_package(root / "provider.py")
+            self.assertIn("home_target_score.py", files)
+            self.assertIn("home_room_selection_v3.py", files)
+            self.assertEqual(package, setup.history_package(root / "provider.py")[0])
+            (root / "home_target_score.py").write_bytes(b"different")
+            self.assertNotEqual(package, setup.history_package(root / "provider.py")[0])
+            values = {"provider_file": "provider.py", "fixture": ".", "inference": ".", "row_id": "row",
+                      "image": "sha256:" + "1" * 64, "member_adapter": "members"}
+            profile = root / "profile.json"
+            profile.write_text(json.dumps(values))
+            with self.assertRaises(SystemExit):
+                setup.parse_options(["--profile", str(profile)])
+            profile.write_text(json.dumps({**values, "curtain_adapter": "purpose"}))
+            args = setup.parse_options(["--profile", str(profile)])
+            self.assertEqual(args.member_adapter, root / "members")
+            config = {**values, "room_history_package": package, "curtain_adapter": str(args.curtain_adapter),
+                      "member_adapter": str(args.member_adapter)}
+            (root / "worker.json").write_text(json.dumps(config))
+            with patch.object(worker, "__file__", str(root / "worker.py")), \
+                 patch.object(worker.os, "getuid", return_value=1000, create=True), \
+                 patch.object(worker.os, "getgid", return_value=1000, create=True), \
+                 patch.object(worker.os, "execvp") as execute:
+                worker.main()
+            argv = execute.call_args.args[1]
+            self.assertIn(f"type=bind,src={root / package},dst=/opt/room-v4,readonly", argv)
+            self.assertIn(f"type=bind,src={args.member_adapter},dst=/fixture/lamp-members,readonly", argv)
+            self.assertIn("PYTHONPATH=/opt/room-v4:/fixture/scripts", argv)
+            self.assertIn("--retain-room-v3", argv)
+            self.assertIn("--relation-members", argv)
+            self.assertEqual(argv[argv.index("--purpose-adapter") + 1], "/fixture/curtain-intent")
+            self.assertEqual(argv[argv.index("--member-adapter") + 1], "/fixture/lamp-members")
+
     def test_profile_relative_paths_and_explicit_mode(self):
         with tempfile.TemporaryDirectory() as folder:
             profile = Path(folder) / "home.json"

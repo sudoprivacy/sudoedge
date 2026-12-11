@@ -2,6 +2,7 @@
 
 import json
 import os
+import re
 import stat
 from pathlib import Path
 
@@ -11,6 +12,10 @@ def main():
     config = json.loads((root / "worker.json").read_bytes())
     fixture = Path(config["fixture"])
     inference = Path(config["inference"])
+    history = config.get("room_history_package")
+    if history is not None and (not re.fullmatch(r"room-v4-[0-9a-f]{64}", history)
+                                or not config.get("member_adapter") or not config.get("curtain_adapter")):
+        raise ValueError("Incomplete history-aware room profile")
     socket = root / "wire" / "model.sock"
     if socket.exists():
         if not stat.S_ISSOCK(socket.lstat().st_mode):
@@ -53,6 +58,9 @@ def main():
         *([(root / "home_room_adapters.py", "/app/home_room_adapters.py", False),
            (Path(config["curtain_adapter"]), "/fixture/curtain-intent", False)]
           if "curtain_adapter" in config else []),
+        *([(root / history, "/opt/room-v4", False),
+           (Path(config["member_adapter"]), "/fixture/lamp-members", False)]
+          if history else []),
         (root / "channel.key", "/app/channel.key", False),
         (root / "wire", "/wire", True),
         (root / "cache", "/cache", True),
@@ -78,7 +86,7 @@ def main():
         "TRITON_CACHE_DIR": "/cache/triton",
         "CUDA_CACHE_PATH": "/cache/cuda",
         "CUPY_CACHE_DIR": "/cache/cupy",
-        "PYTHONPATH": "/fixture/scripts",
+        "PYTHONPATH": "/opt/room-v4:/fixture/scripts" if history else "/fixture/scripts",
     }
     for name, value in env.items():
         argv += ["--env", f"{name}={value}"]
@@ -116,7 +124,11 @@ def main():
         argv.append("--prefill-graph")
     if config.get("choice_readout") is True:
         argv.append("--choice-readout")
-    if "curtain_adapter" in config:
+    if history:
+        argv.extend(["--retain-room-v3", "--score-request-purpose", "--purpose-adapter", "/fixture/curtain-intent",
+                     "--member-adapter", "/fixture/lamp-members", "--relation-members", "--review-room-inventory",
+                     "--ground-room-panel", "--ground-room-kelvin", "--review-room-adjustments"])
+    elif "curtain_adapter" in config:
         argv.extend(["--curtain-adapter", "/fixture/curtain-intent"])
     os.execvp(argv[0], argv)
 
