@@ -128,6 +128,8 @@ def main():
         argv.extend(["--retain-room-v3", "--score-request-purpose", "--purpose-adapter", "/fixture/curtain-intent",
                      "--member-adapter", "/fixture/lamp-members", "--relation-members", "--review-room-inventory",
                      "--ground-room-panel", "--ground-room-kelvin", "--review-room-adjustments"])
+        if config.get("score_room_reads_together") is True:
+            argv.append("--score-room-reads-together")
     elif "curtain_adapter" in config:
         argv.extend(["--curtain-adapter", "/fixture/curtain-intent"])
     os.execvp(argv[0], argv)

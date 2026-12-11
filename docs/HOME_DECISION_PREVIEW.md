@@ -16,6 +16,8 @@ The Qwen3.5 JEV provider also accepts the optional profile field `"last_token_re
 
 The optional `"prefill_graph": true` profile field or `--prefill-graph` enables CUDA graph replay for Qwen3.5 single-request prefill. Stage `home_prefill_graph.py` beside the matching provider, with `licenses/transformers-LICENSE.txt`. The worker checks the installed Transformers fallback implementation at startup. It captures the existing row operations on the first request for each supported shape and retains up to twelve captures per model instance. Measure both first-use and warm latency before enabling it on a new GPU.
 
+A V4 office profile can set `"score_room_reads_together": true` with the matching room provider and both the purpose and member adapters. The model selects the registered target once for a read, then selects the requested contact, indicator or sensor reading when applicable. Omit the field to use the previous read sequence.
+
 For Qwen3.5 JEV inference, `"choice_readout": true` or `--choice-readout` projects the last hidden state onto the active choice tokens. Stage `home_jev_choice_readout.py` beside a provider that supports the flag. The model still encodes the full scoring input and applies the trained decision head. Check decisions and warm timings against the same requests with the flag disabled.
 
 ```json
