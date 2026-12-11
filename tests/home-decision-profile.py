@@ -12,7 +12,7 @@ spec.loader.exec_module(setup)
 
 
 class ProfileTest(unittest.TestCase):
-    def test_worker_mounts_choice_module_only_when_requested(self):
+    def test_worker_mounts_optional_scoring_modules(self):
         spec = importlib.util.spec_from_file_location("home_worker", script.with_name("home-decision-worker.py"))
         worker = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(worker)
@@ -21,7 +21,7 @@ class ProfileTest(unittest.TestCase):
             config = {"fixture": folder, "inference": folder, "image": "test", "row_id": "test"}
             for enabled in (False, True):
                 if enabled:
-                    config["choice_readout"] = True
+                    config.update(choice_readout=True, curtain_position=True, curtain_adapter=str(root / "trained"))
                 (root / "worker.json").write_text(json.dumps(config))
                 with patch.object(worker, "__file__", str(root / "worker.py")), \
                      patch.object(worker.os, "getuid", return_value=1000, create=True), \
@@ -33,6 +33,10 @@ class ProfileTest(unittest.TestCase):
                 mount = f"type=bind,src={root / 'home_jev_choice_readout.py'},dst=/app/home_jev_choice_readout.py,readonly"
                 self.assertEqual(mount in argv, enabled)
                 self.assertEqual("--choice-readout" in argv, enabled)
+                for name in ("home_room_curtain_position.py", "home_room_adapters.py"):
+                    self.assertEqual(f"type=bind,src={root / name},dst=/app/{name},readonly" in argv, enabled)
+                self.assertEqual(f"type=bind,src={root / 'trained'},dst=/fixture/curtain-intent,readonly" in argv, enabled)
+                self.assertEqual("--curtain-adapter" in argv, enabled)
 
     def test_profile_relative_paths_and_explicit_mode(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -65,6 +69,14 @@ class ProfileTest(unittest.TestCase):
                 setup.parse_options(["--profile", str(profile)])
             self.assertFalse(parsed.expand_nf4)
             self.assertFalse(parsed.last_token_readout)
+            self.assertIsNone(parsed.curtain_adapter)
+            profile.write_text(json.dumps({**values, "curtain_adapter": "curtain-weights"}))
+            self.assertEqual(setup.parse_options(["--profile", str(profile)]).curtain_adapter,
+                             profile.parent / "curtain-weights")
+            for bad in (True, "", 9):
+                profile.write_text(json.dumps({**values, "curtain_adapter": bad}))
+                with self.assertRaises(SystemExit):
+                    setup.parse_options(["--profile", str(profile)])
             self.assertFalse(parsed.choice_readout)
             self.assertTrue(setup.parse_options(options + ["--choice-readout"]).choice_readout)
             profile.write_text(json.dumps({**values, "choice_readout": True}))

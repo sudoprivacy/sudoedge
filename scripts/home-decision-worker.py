@@ -48,6 +48,11 @@ def main():
           if config.get("prefill_graph") is True else []),
         *([(root / "home_jev_choice_readout.py", "/app/home_jev_choice_readout.py", False)]
           if config.get("choice_readout") is True else []),
+        *([(root / "home_room_curtain_position.py", "/app/home_room_curtain_position.py", False)]
+          if config.get("curtain_position") is True else []),
+        *([(root / "home_room_adapters.py", "/app/home_room_adapters.py", False),
+           (Path(config["curtain_adapter"]), "/fixture/curtain-intent", False)]
+          if "curtain_adapter" in config else []),
         (root / "channel.key", "/app/channel.key", False),
         (root / "wire", "/wire", True),
         (root / "cache", "/cache", True),
@@ -111,6 +116,8 @@ def main():
         argv.append("--prefill-graph")
     if config.get("choice_readout") is True:
         argv.append("--choice-readout")
+    if "curtain_adapter" in config:
+        argv.extend(["--curtain-adapter", "/fixture/curtain-intent"])
     os.execvp(argv[0], argv)
 
 

@@ -29,6 +29,7 @@ def parse_options(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     for key in ("provider-file", "fixture", "inference"):
         parser.add_argument("--" + key, type=Path)
+    parser.add_argument("--curtain-adapter", type=Path, help="Checkpoint for resolving curtain targets and intent")
     parser.add_argument("--row-id")
     parser.add_argument("--image")
     parser.add_argument("--idle-seconds", type=int, help="Zero preloads the checkpoint and keeps it resident")
@@ -48,7 +49,7 @@ def parse_options(argv=None):
     keys = ("provider_file", "fixture", "inference", "row_id", "image")
     explicit = [getattr(args, k) is not None for k in keys]
     if args.profile and (any(explicit) or args.idle_seconds is not None or args.expand_nf4
-                         or args.last_token_readout or args.prefill_graph or args.choice_readout):
+                         or args.last_token_readout or args.prefill_graph or args.choice_readout or args.curtain_adapter):
         parser.error("choose a profile or explicit asset options")
     if not any(explicit):
         profile = (
@@ -62,12 +63,14 @@ def parse_options(argv=None):
         if (
             not isinstance(config, dict)
             or not set(keys) <= set(config) <= set(keys) | {
-                "idle_seconds", "expand_nf4", "last_token_readout", "prefill_graph", "choice_readout"}
+                "idle_seconds", "expand_nf4", "last_token_readout", "prefill_graph", "choice_readout", "curtain_adapter"}
             or not all(isinstance(config[k], str) and config[k].strip() for k in keys)
             or type(config.get("expand_nf4", False)) is not bool
             or type(config.get("last_token_readout", False)) is not bool
             or type(config.get("prefill_graph", False)) is not bool
             or type(config.get("choice_readout", False)) is not bool
+            or ("curtain_adapter" in config and
+                not (isinstance(config["curtain_adapter"], str) and config["curtain_adapter"].strip()))
         ):
             parser.error("invalid home-decision profile fields")
         args.idle_seconds = config.get("idle_seconds", args.idle_seconds)
@@ -75,6 +78,8 @@ def parse_options(argv=None):
         args.last_token_readout = config.get("last_token_readout", args.last_token_readout)
         args.prefill_graph = config.get("prefill_graph", args.prefill_graph)
         args.choice_readout = config.get("choice_readout", args.choice_readout)
+        if "curtain_adapter" in config:
+            args.curtain_adapter = profile.parent / Path(config["curtain_adapter"]).expanduser()
         for k in keys:
             v = config[k]
             setattr(
@@ -122,6 +127,15 @@ def main():
     room_module = args.provider_file.with_name("home_room_selection.py")
     graph_module = args.provider_file.with_name("home_prefill_graph.py")
     choice_module = args.provider_file.with_name("home_jev_choice_readout.py")
+    curtain_module = args.provider_file.with_name("home_room_curtain_position.py")
+    adapter_module = args.provider_file.with_name("home_room_adapters.py")
+    if args.curtain_adapter is not None:
+        args.curtain_adapter = args.curtain_adapter.expanduser().resolve(strict=True)
+        if not curtain_module.is_file() or not adapter_module.is_file():
+            raise ValueError("stage the curtain position and adapter modules beside the provider")
+        for name in ("adapter_config.json", "adapter_model.safetensors", "scoring_head.json", "scoring_head.safetensors"):
+            if not (args.curtain_adapter / name).is_file():
+                raise ValueError("incomplete curtain checkpoint: " + name)
     if args.choice_readout and not choice_module.is_file():
         raise ValueError("stage the JEV choice readout module beside the matching provider")
     graph_license = args.provider_file.parent / "licenses" / "transformers-LICENSE.txt"
@@ -162,6 +176,8 @@ def main():
         *([graph_module] if args.prefill_graph else []),
         *([choice_module] if args.choice_readout else []),
         *([room_module] if room_module.is_file() else []),
+        *([curtain_module] if curtain_module.is_file() else []),
+        *([adapter_module] if args.curtain_adapter is not None else []),
         source / "home-decision-worker.py",
         source / "home-decision-chat.py",
         source / "register-home-decision.py",
@@ -177,6 +193,10 @@ def main():
         "image": args.image,
         "row_id": args.row_id,
     }
+    if curtain_module.is_file():
+        config["curtain_position"] = True
+    if args.curtain_adapter is not None:
+        config["curtain_adapter"] = str(args.curtain_adapter)
     if room_module.is_file():
         config["room_selection"] = True
     if args.idle_seconds is not None:
@@ -209,6 +229,8 @@ def main():
             "home_brightness_preview.py",
             "home_prefill_graph.py",
             "home_jev_choice_readout.py",
+            "home_room_curtain_position.py",
+            "home_room_adapters.py",
             "home-decision-worker.py",
             "worker.json",
         )
