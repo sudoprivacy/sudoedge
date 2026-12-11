@@ -15,6 +15,13 @@ MODEL = "home-decision-9b"
 MAX_INPUT = 2 * 1024 * 1024
 MAX_OUTPUT = 64 * 1024
 
+RESIDENTIAL_SCHEMAS = frozenset({
+    "residential.lamp.observation.v1", "residential.curtain.observation.v1",
+    "residential.device.query.v1", "residential.channel.observation.v1",
+    "residential.room.observation.v1", "residential.room.observation.v2", "residential.room.observation.v3",
+    "residential.room.observation.v4", "residential.request.purpose.v1",
+})
+
 
 def decision_turn(query):
     if not isinstance(query, dict) or query.get("model") != MODEL:
@@ -30,6 +37,16 @@ def decision_turn(query):
     latest = messages[-1]
     if latest.get("role") != "user":
         raise ValueError("tool results are not decision requests")
+    # A site service supplies a single current observation for read-only scoring.
+    # End-user text never changes roles. This interface cannot authorize a write.
+    observed = [
+        m
+        for m in messages[:-1]
+        if isinstance(m, dict)
+        and m.get("role") == "system"
+        and isinstance(m.get("content"), str)
+        and m["content"].startswith("residential.")
+    ]
     content = latest.get("content")
     if isinstance(content, list):
         if not all(
@@ -48,7 +65,7 @@ def decision_turn(query):
         if len(parts) != 1:
             raise ValueError("ambiguous user request")
         content = parts[0]
-    if isinstance(content, str) and content.startswith("[Application workspace context]\n"):
+    if not observed and isinstance(content, str) and content.startswith("[Application workspace context]\n"):
         # Moss wraps the first conversation turn in prepareFirstMessageForScode.
         marker = "\n\n[User Request]\n"
         if content.count(marker) != 1:
@@ -56,24 +73,11 @@ def decision_turn(query):
         content = content.split(marker, 1)[1]
     if not isinstance(content, str) or not 0 < len(content.strip()) <= 512:
         raise ValueError("a short lamp request is required")
-    # A site service supplies a single current observation for read-only scoring.
-    # End-user text never changes roles. This interface cannot authorize a write.
-    observed = [
-        m
-        for m in messages[:-1]
-        if isinstance(m, dict)
-        and m.get("role") == "system"
-        and isinstance(m.get("content"), str)
-        and m["content"].startswith("residential.")
-    ]
     if observed:
         if len(messages) != 2 or len(observed) != 1:
             raise ValueError("ambiguous observation")
-        if not observed[0]["content"].startswith((
-            "residential.lamp.observation.v1\n", "residential.curtain.observation.v1\n",
-            "residential.device.query.v1\n", "residential.channel.observation.v1\n",
-            "residential.room.observation.v1\n", "residential.room.observation.v2\n", "residential.room.observation.v3\n",
-        )):
+        schema, separator, _ = observed[0]["content"].partition("\n")
+        if not separator or schema not in RESIDENTIAL_SCHEMAS:
             raise ValueError("unsupported residential observation schema")
         return {
             "model": MODEL,
@@ -130,7 +134,7 @@ def observation_metrics(turn):
     if first["role"] != "system":
         return "chat", 0, 0
     schema, _, payload = first["content"].partition("\n")
-    if not re.fullmatch(r"residential\.(?:room|lamp|curtain|device|channel)\.(?:observation|query)\.v[1-3]", schema):
+    if schema not in RESIDENTIAL_SCHEMAS:
         return "other", 0, 0
     if not schema.startswith("residential.room."):
         return schema, 0, 0

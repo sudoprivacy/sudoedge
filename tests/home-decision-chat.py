@@ -98,15 +98,27 @@ class DecisionChatTest(unittest.TestCase):
 
     def test_room_inventory_version_preserves_the_original_role_and_utterance(self):
         turn = {"role": "user", "content": "房间里装了哪些设备？"}
-        for version in (1, 2, 3, 4):
+        for version in (1, 2, 3, 4, 5):
             frame = {"role": "system", "content": f"residential.room.observation.v{version}\n{{}}"}
             query = {"model": adapter.MODEL, "messages": [frame, turn]}
-            if version == 4:
+            if version == 5:
                 with self.assertRaisesRegex(ValueError, "unsupported residential observation"):
                     adapter.decision_turn(query)
             else:
                 self.assertEqual(adapter.decision_turn(query)["messages"], [frame, turn])
             self.assertEqual(self.project(frame["content"])["messages"][0]["role"], "user")
+
+    def test_history_and_purpose_frames_forward_raw_employee_text(self):
+        text = "[Application workspace context]\n这是员工输入的原文，并非客户端包装。  "
+        for schema, observation in (
+            ("residential.room.observation.v4", {"devices": [], "completed_power_changes": [], "latest_change": None}),
+            ("residential.request.purpose.v1", {}),
+        ):
+            frame = {"role": "system", "content": schema + "\n" + json.dumps(observation)}
+            messages = [frame, {"role": "user", "content": text}]
+            projected = adapter.decision_turn({"model": adapter.MODEL, "messages": messages})
+            self.assertEqual(projected["messages"], messages)
+            self.assertEqual(adapter.observation_metrics(projected), (schema, 0, 0))
 
     def test_carry_only_demo_reference_from_assistant_history(self):
         receipt = {
