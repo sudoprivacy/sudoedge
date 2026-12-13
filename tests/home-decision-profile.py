@@ -62,9 +62,12 @@ class ProfileTest(unittest.TestCase):
             args = setup.parse_options(["--profile", str(profile)])
             self.assertEqual(args.member_adapter, root / "members")
             self.assertFalse(args.score_room_reads_together)
+            self.assertFalse(args.defer_group_reference)
             profile.write_text(json.dumps({**values, "curtain_adapter": "purpose", "score_room_reads_together": True}))
             self.assertTrue(setup.parse_options(["--profile", str(profile)]).score_room_reads_together)
-            config = {**values, "room_history_package": package, "score_room_reads_together": True, "curtain_adapter": str(args.curtain_adapter),
+            profile.write_text(json.dumps({**values, "curtain_adapter": "purpose", "defer_group_reference": True}))
+            self.assertTrue(setup.parse_options(["--profile", str(profile)]).defer_group_reference)
+            config = {**values, "room_history_package": package, "score_room_reads_together": True, "defer_group_reference": True, "curtain_adapter": str(args.curtain_adapter),
                       "member_adapter": str(args.member_adapter)}
             (root / "worker.json").write_text(json.dumps(config))
             with patch.object(worker, "__file__", str(root / "worker.py")), \
@@ -78,6 +81,8 @@ class ProfileTest(unittest.TestCase):
             self.assertIn("PYTHONPATH=/opt/room-v4:/fixture/scripts", argv)
             self.assertIn("--retain-room-v3", argv)
             self.assertIn("--score-room-reads-together", argv)
+            self.assertIn("--batch-group-direction", argv)
+            self.assertIn("--defer-lamp-reference", argv)
             self.assertIn("--relation-members", argv)
             self.assertEqual(argv[argv.index("--purpose-adapter") + 1], "/fixture/curtain-intent")
             self.assertEqual(argv[argv.index("--member-adapter") + 1], "/fixture/lamp-members")
@@ -112,6 +117,9 @@ class ProfileTest(unittest.TestCase):
             with self.assertRaises(SystemExit):
                 setup.parse_options(["--profile", str(profile)])
             for invalid in (True, "true"):
+                profile.write_text(json.dumps({**values, "defer_group_reference": invalid}))
+                with self.assertRaises(SystemExit):
+                    setup.parse_options(["--profile", str(profile)])
                 profile.write_text(json.dumps({**values, "score_room_reads_together": invalid}))
                 with self.assertRaises(SystemExit):
                     setup.parse_options(["--profile", str(profile)])

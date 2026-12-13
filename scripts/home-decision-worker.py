@@ -130,6 +130,8 @@ def main():
                      "--ground-room-panel", "--ground-room-kelvin", "--review-room-adjustments"])
         if config.get("score_room_reads_together") is True:
             argv.append("--score-room-reads-together")
+        if config.get("defer_group_reference") is True:
+            argv.extend(["--batch-group-direction", "--defer-lamp-reference"])
     elif "curtain_adapter" in config:
         argv.extend(["--curtain-adapter", "/fixture/curtain-intent"])
     os.execvp(argv[0], argv)

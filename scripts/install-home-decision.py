@@ -50,6 +50,8 @@ def parse_options(argv=None):
     parser.add_argument("--expand-nf4", action="store_true", help="Expand frozen NF4 weights in GPU memory at startup")
     parser.add_argument("--last-token-readout", action="store_true", help="Project just the readout token for JEV scoring")
     parser.add_argument("--choice-readout", action="store_true", help="Project the active JEV choice vocabulary")
+    parser.add_argument("--defer-group-reference", action="store_true",
+                        help="Batch group class and direction, then resolve explicit lamp references on demand")
     parser.add_argument("--score-room-reads-together", action="store_true",
                         help="Resolve a V4 room read using the selected inventory target")
     parser.add_argument("--prefill-graph", action="store_true", help="Use the opt-in Qwen3.5 prefill CUDA graph")
@@ -66,7 +68,7 @@ def parse_options(argv=None):
     explicit = [getattr(args, k) is not None for k in keys]
     if args.profile and (any(explicit) or args.idle_seconds is not None or args.expand_nf4
                          or args.last_token_readout or args.prefill_graph or args.choice_readout or args.curtain_adapter or args.member_adapter
-                         or args.score_room_reads_together):
+                         or args.score_room_reads_together or args.defer_group_reference):
         parser.error("choose a profile or explicit asset options")
     if not any(explicit):
         profile = (
@@ -81,13 +83,14 @@ def parse_options(argv=None):
             not isinstance(config, dict)
             or not set(keys) <= set(config) <= set(keys) | {
                 "idle_seconds", "expand_nf4", "last_token_readout", "prefill_graph", "choice_readout", "curtain_adapter", "member_adapter",
-                "score_room_reads_together"}
+                "score_room_reads_together", "defer_group_reference"}
             or not all(isinstance(config[k], str) and config[k].strip() for k in keys)
             or type(config.get("expand_nf4", False)) is not bool
             or type(config.get("last_token_readout", False)) is not bool
             or type(config.get("prefill_graph", False)) is not bool
             or type(config.get("choice_readout", False)) is not bool
             or type(config.get("score_room_reads_together", False)) is not bool
+            or type(config.get("defer_group_reference", False)) is not bool
             or any(k in config and not (isinstance(config[k], str) and config[k].strip())
                    for k in ("curtain_adapter", "member_adapter"))
         ):
@@ -98,6 +101,7 @@ def parse_options(argv=None):
         args.prefill_graph = config.get("prefill_graph", args.prefill_graph)
         args.choice_readout = config.get("choice_readout", args.choice_readout)
         args.score_room_reads_together = config.get("score_room_reads_together", False)
+        args.defer_group_reference = config.get("defer_group_reference", False)
         for k in ("curtain_adapter", "member_adapter"):
             if k in config:
                 setattr(args, k, profile.parent / Path(config[k]).expanduser())
@@ -114,6 +118,8 @@ def parse_options(argv=None):
         parser.error("idle_seconds must be a nonnegative integer")
     if args.member_adapter and not args.curtain_adapter:
         parser.error("--member-adapter needs the shared purpose checkpoint in --curtain-adapter")
+    if args.defer_group_reference and not args.member_adapter:
+        parser.error("--defer-group-reference requires the lamp member adapter")
     if args.score_room_reads_together and not args.member_adapter:
         parser.error("--score-room-reads-together needs the V4 room profile with --member-adapter")
     return args
@@ -238,6 +244,8 @@ def main():
         config.update(member_adapter=str(args.member_adapter), room_history_package=package)
         if args.score_room_reads_together:
             config["score_room_reads_together"] = True
+        if args.defer_group_reference:
+            config["defer_group_reference"] = True
     if room_module.is_file():
         config["room_selection"] = True
     if args.idle_seconds is not None:
