@@ -43,6 +43,7 @@ def parse_options(argv=None):
     for key in ("provider-file", "fixture", "inference"):
         parser.add_argument("--" + key, type=Path)
     parser.add_argument("--curtain-adapter", type=Path, help="Checkpoint for resolving curtain targets and intent")
+    parser.add_argument("--scene-intent-adapter", type=Path, help="Checkpoint for routing a registered scene request")
     parser.add_argument("--member-adapter", type=Path, help="Checkpoint for history-aware room and lamp-group scoring")
     parser.add_argument("--row-id")
     parser.add_argument("--image")
@@ -68,7 +69,7 @@ def parse_options(argv=None):
     explicit = [getattr(args, k) is not None for k in keys]
     if args.profile and (any(explicit) or args.idle_seconds is not None or args.expand_nf4
                          or args.last_token_readout or args.prefill_graph or args.choice_readout or args.curtain_adapter or args.member_adapter
-                         or args.score_room_reads_together or args.defer_group_reference):
+                         or args.score_room_reads_together or args.defer_group_reference or args.scene_intent_adapter):
         parser.error("choose a profile or explicit asset options")
     if not any(explicit):
         profile = (
@@ -83,7 +84,7 @@ def parse_options(argv=None):
             not isinstance(config, dict)
             or not set(keys) <= set(config) <= set(keys) | {
                 "idle_seconds", "expand_nf4", "last_token_readout", "prefill_graph", "choice_readout", "curtain_adapter", "member_adapter",
-                "score_room_reads_together", "defer_group_reference"}
+                "score_room_reads_together", "defer_group_reference", "scene_intent_adapter"}
             or not all(isinstance(config[k], str) and config[k].strip() for k in keys)
             or type(config.get("expand_nf4", False)) is not bool
             or type(config.get("last_token_readout", False)) is not bool
@@ -92,7 +93,7 @@ def parse_options(argv=None):
             or type(config.get("score_room_reads_together", False)) is not bool
             or type(config.get("defer_group_reference", False)) is not bool
             or any(k in config and not (isinstance(config[k], str) and config[k].strip())
-                   for k in ("curtain_adapter", "member_adapter"))
+                   for k in ("curtain_adapter", "member_adapter", "scene_intent_adapter"))
         ):
             parser.error("invalid home-decision profile fields")
         args.idle_seconds = config.get("idle_seconds", args.idle_seconds)
@@ -102,7 +103,7 @@ def parse_options(argv=None):
         args.choice_readout = config.get("choice_readout", args.choice_readout)
         args.score_room_reads_together = config.get("score_room_reads_together", False)
         args.defer_group_reference = config.get("defer_group_reference", False)
-        for k in ("curtain_adapter", "member_adapter"):
+        for k in ("curtain_adapter", "member_adapter", "scene_intent_adapter"):
             if k in config:
                 setattr(args, k, profile.parent / Path(config[k]).expanduser())
         for k in keys:
@@ -160,6 +161,11 @@ def main():
     choice_module = args.provider_file.with_name("home_jev_choice_readout.py")
     curtain_module = args.provider_file.with_name("home_room_curtain_position.py")
     adapter_module = args.provider_file.with_name("home_room_adapters.py")
+    scene_module = args.provider_file.with_name("home_registered_scene.py")
+    if args.scene_intent_adapter is not None:
+        args.scene_intent_adapter = args.scene_intent_adapter.expanduser().resolve(strict=True)
+        if not scene_module.is_file() or not adapter_module.is_file() or not room_module.is_file():
+            raise ValueError("stage the registered scene, room selection and adapter modules beside the provider")
     if args.curtain_adapter is not None:
         args.curtain_adapter = args.curtain_adapter.expanduser().resolve(strict=True)
         if not curtain_module.is_file() or not adapter_module.is_file():
@@ -169,7 +175,7 @@ def main():
         if not room_module.is_file():
             raise ValueError("stage the room scoring module beside the provider")
         package, modules = history_package(args.provider_file)
-    for path in (args.curtain_adapter, args.member_adapter):
+    for path in (args.curtain_adapter, args.member_adapter, args.scene_intent_adapter):
         if path is None:
             continue
         for name in ("adapter_config.json", "adapter_model.safetensors", "scoring_head.json", "scoring_head.safetensors"):
@@ -216,7 +222,8 @@ def main():
         *([choice_module] if args.choice_readout else []),
         *([room_module] if room_module.is_file() else []),
         *([curtain_module] if curtain_module.is_file() else []),
-        *([adapter_module] if args.curtain_adapter is not None else []),
+        *([adapter_module] if args.curtain_adapter or args.scene_intent_adapter else []),
+        *([scene_module] if args.scene_intent_adapter else []),
         source / "home-decision-worker.py",
         source / "home-decision-chat.py",
         source / "register-home-decision.py",
@@ -232,6 +239,8 @@ def main():
         "image": args.image,
         "row_id": args.row_id,
     }
+    if args.scene_intent_adapter is not None:
+        config["scene_intent_adapter"] = str(args.scene_intent_adapter)
     if curtain_module.is_file():
         config["curtain_position"] = True
     if args.curtain_adapter is not None:
@@ -280,6 +289,7 @@ def main():
             "home_jev_choice_readout.py",
             "home_room_curtain_position.py",
             "home_room_adapters.py",
+            "home_registered_scene.py",
             "home-decision-worker.py",
             "worker.json",
         )

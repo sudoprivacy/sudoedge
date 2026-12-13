@@ -21,7 +21,8 @@ class ProfileTest(unittest.TestCase):
             config = {"fixture": folder, "inference": folder, "image": "test", "row_id": "test"}
             for enabled in (False, True):
                 if enabled:
-                    config.update(choice_readout=True, curtain_position=True, curtain_adapter=str(root / "trained"))
+                    config.update(choice_readout=True, curtain_position=True, curtain_adapter=str(root / "trained"),
+                                  scene_intent_adapter=str(root / "scene"))
                 (root / "worker.json").write_text(json.dumps(config))
                 with patch.object(worker, "__file__", str(root / "worker.py")), \
                      patch.object(worker.os, "getuid", return_value=1000, create=True), \
@@ -33,10 +34,12 @@ class ProfileTest(unittest.TestCase):
                 mount = f"type=bind,src={root / 'home_jev_choice_readout.py'},dst=/app/home_jev_choice_readout.py,readonly"
                 self.assertEqual(mount in argv, enabled)
                 self.assertEqual("--choice-readout" in argv, enabled)
-                for name in ("home_room_curtain_position.py", "home_room_adapters.py"):
+                for name in ("home_room_curtain_position.py", "home_room_adapters.py", "home_registered_scene.py"):
                     self.assertEqual(f"type=bind,src={root / name},dst=/app/{name},readonly" in argv, enabled)
                 self.assertEqual(f"type=bind,src={root / 'trained'},dst=/fixture/curtain-intent,readonly" in argv, enabled)
                 self.assertEqual("--curtain-adapter" in argv, enabled)
+                self.assertEqual("--scene-intent-adapter" in argv, enabled)
+                self.assertEqual(f"type=bind,src={root / 'scene'},dst=/fixture/scene-intent,readonly" in argv, enabled)
 
     def test_room_history_profile_pins_modules_and_mounts_both_checkpoints(self):
         spec = importlib.util.spec_from_file_location("home_worker", script.with_name("home-decision-worker.py"))
@@ -126,6 +129,10 @@ class ProfileTest(unittest.TestCase):
             self.assertFalse(parsed.expand_nf4)
             self.assertFalse(parsed.last_token_readout)
             self.assertIsNone(parsed.curtain_adapter)
+            self.assertIsNone(parsed.scene_intent_adapter)
+            profile.write_text(json.dumps({**values, "scene_intent_adapter": "scene-weights"}))
+            self.assertEqual(setup.parse_options(["--profile", str(profile)]).scene_intent_adapter,
+                             profile.parent / "scene-weights")
             profile.write_text(json.dumps({**values, "curtain_adapter": "curtain-weights"}))
             self.assertEqual(setup.parse_options(["--profile", str(profile)]).curtain_adapter,
                              profile.parent / "curtain-weights")

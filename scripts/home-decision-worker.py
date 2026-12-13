@@ -55,8 +55,12 @@ def main():
           if config.get("choice_readout") is True else []),
         *([(root / "home_room_curtain_position.py", "/app/home_room_curtain_position.py", False)]
           if config.get("curtain_position") is True else []),
-        *([(root / "home_room_adapters.py", "/app/home_room_adapters.py", False),
-           (Path(config["curtain_adapter"]), "/fixture/curtain-intent", False)]
+        *([(root / "home_room_adapters.py", "/app/home_room_adapters.py", False)]
+          if config.get("curtain_adapter") or config.get("scene_intent_adapter") else []),
+        *([(root / "home_registered_scene.py", "/app/home_registered_scene.py", False),
+           (Path(config["scene_intent_adapter"]), "/fixture/scene-intent", False)]
+          if config.get("scene_intent_adapter") else []),
+        *([(Path(config["curtain_adapter"]), "/fixture/curtain-intent", False)]
           if "curtain_adapter" in config else []),
         *([(root / history, "/opt/room-v4", False),
            (Path(config["member_adapter"]), "/fixture/lamp-members", False)]
@@ -134,6 +138,8 @@ def main():
             argv.extend(["--batch-group-direction", "--defer-lamp-reference"])
     elif "curtain_adapter" in config:
         argv.extend(["--curtain-adapter", "/fixture/curtain-intent"])
+    if config.get("scene_intent_adapter"):
+        argv.extend(["--scene-intent-adapter", "/fixture/scene-intent"])
     os.execvp(argv[0], argv)
 
 
