@@ -60,6 +60,13 @@ class ProfileTest(unittest.TestCase):
             modern, files = setup.history_package(provider)
             self.assertIn("home_room_brightness.py", files)
             self.assertNotEqual(package, modern)
+            provider.write_bytes(b'residential.room.observation.v5 residential.room.lamp_goals.v1')
+            with self.assertRaises(FileNotFoundError):
+                setup.history_package(provider)
+            (root / "home_lamp_property_goal.py").write_bytes(b"model lamp goals")
+            goals, files = setup.history_package(provider)
+            self.assertEqual(files["home_lamp_property_goal.py"], b"model lamp goals")
+            self.assertNotEqual(modern, goals)
             provider.write_bytes(b'residential.room.observation.v4')
             package, files = setup.history_package(provider)
             self.assertIn("home_target_score.py", files)

@@ -20,9 +20,13 @@ ROOM_HISTORY_MODULES = (
 
 def history_package(provider):
     files = {name + ".py": provider.with_name(name + ".py").read_bytes() for name in ROOM_HISTORY_MODULES}
-    if b"residential.room.observation.v5" in provider.read_bytes():
+    source = provider.read_bytes()
+    if b"residential.room.observation.v5" in source:
         brightness = provider.with_name("home_room_brightness.py")
         files[brightness.name] = brightness.read_bytes()
+    if b"residential.room.lamp_goals.v1" in source:
+        lamp_goals = provider.with_name("home_lamp_property_goal.py")
+        files[lamp_goals.name] = lamp_goals.read_bytes()
     hashes = [(name, hashlib.sha256(data).hexdigest()) for name, data in sorted(files.items())]
     return "room-v4-" + hashlib.sha256(json.dumps(hashes).encode()).hexdigest(), files
 

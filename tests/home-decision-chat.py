@@ -117,6 +117,8 @@ class DecisionChatTest(unittest.TestCase):
             ("residential.request.purpose.v1", {}),
             ("residential.scene.catalog.v1", {"revision": "a"*64, "scenes": []}),
             ("residential.room.with_scenes.v1", {"room_schema": "v5", "room": {}, "catalog": {}}),
+            ("residential.room.lamp_goals.v1", {"lamp_kelvin_choices": {}}),
+            ("residential.room.with_scenes.v1", {"room_schema": "lamp_goals", "room": {}, "catalog": {}}),
             ("residential.scene.steps.v1", {"steps": []}),
         ):
             frame = {"role": "system", "content": schema + "\n" + json.dumps(observation)}
