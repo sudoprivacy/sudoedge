@@ -4,6 +4,7 @@ import argparse
 import hmac
 import json
 import logging
+import os
 import re
 import time
 import urllib.error
@@ -12,6 +13,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 MODEL = "home-decision-9b"
+MENTOR = "scene-mentor"
 MAX_INPUT = 2 * 1024 * 1024
 MAX_OUTPUT = 64 * 1024
 
@@ -130,6 +132,27 @@ def decision_turn(query):
     }
 
 
+def booking_turn(query):
+    if not isinstance(query, dict) or query.get("model") != MENTOR:
+        raise ValueError("unsupported mentor model")
+    messages = query.get("messages")
+    if not isinstance(messages, list) or not messages:
+        raise ValueError("mentor messages required")
+    if query.get("stream") or query.get("tool_choice", "auto") != "auto":
+        raise ValueError("expected a non-streaming automatic tool request")
+    tools = query.get("tools")
+    if not isinstance(tools, list) or not tools or not all(
+        isinstance(tool, dict) and tool.get("type") == "function" for tool in tools
+    ):
+        raise ValueError("booking function declarations required")
+    # The booking caller supplies a bounded schema and the mentor only proposes a tool.
+    requested = query.get("max_completion_tokens", query.get("max_tokens", 1800))
+    if type(requested) is not int or requested <= 0:
+        raise ValueError("positive completion budget required")
+    return {"model": MENTOR, "messages": messages, "tools": tools, "tool_choice": "auto",
+            "stream": False, "temperature": query.get("temperature", 0), "max_tokens": min(requested, 1800)}
+
+
 def observation_metrics(turn):
     """Summarize the model input without recording user text, device names or readings."""
     first = turn["messages"][0]
@@ -166,9 +189,12 @@ class Handler(BaseHTTPRequestHandler):
 
     def dispatch(self, method):
         self.connection.settimeout(180)
-        if not hmac.compare_digest(self.headers.get("Authorization", "").encode(), self.server.auth):
+        booking = self.path.startswith("/booking/v1/")
+        path = self.path.removeprefix("/booking") if booking else self.path
+        expected = self.server.mentor_auth if booking else self.server.auth
+        if expected is None or not hmac.compare_digest(self.headers.get("Authorization", "").encode(), expected):
             return self.answer(401, b'{"error":{"message":"authentication required"}}')
-        if (method, self.path) not in (
+        if (method, path) not in (
             ("GET", "/v1/models"),
             ("POST", "/v1/chat/completions"),
         ):
@@ -179,14 +205,15 @@ class Handler(BaseHTTPRequestHandler):
                 size = int(self.headers.get("Content-Length", "0"))
                 if self.headers.get_content_type() != "application/json" or not 0 < size <= MAX_INPUT:
                     raise ValueError("invalid request body")
-                turn = decision_turn(json.loads(self.rfile.read(size)))
+                query = json.loads(self.rfile.read(size))
+                turn = booking_turn(query) if booking else decision_turn(query)
                 body = json.dumps(turn).encode()
             except (ValueError, TypeError) as error:
                 return self.answer(400, json.dumps({"error": {"message": str(error)[:120]}}).encode())
         else:
             return self.answer(
                 200,
-                json.dumps({"object": "list", "data": [{"id": MODEL, "object": "model"}]}).encode(),
+                json.dumps({"object": "list", "data": [{"id": MENTOR if booking else MODEL, "object": "model"}]}).encode(),
             )
         try:
             config = json.loads(self.server.router_config.read_bytes())
@@ -194,7 +221,7 @@ class Handler(BaseHTTPRequestHandler):
             if route["baseUrl"].rstrip("/") != "http://127.0.0.1:3000/v1":
                 raise ValueError("expected local router")
             request = urllib.request.Request(
-                "http://127.0.0.1:3000" + self.path,
+                "http://127.0.0.1:3000" + path,
                 data=body,
                 headers={
                     "Authorization": "Bearer " + route["apiKey"],
@@ -207,7 +234,7 @@ class Handler(BaseHTTPRequestHandler):
                 if len(reply) > MAX_OUTPUT:
                     raise ValueError("invalid provider response")
                 elapsed = round((time.perf_counter() - started) * 1000)
-                schema, count, indicators = observation_metrics(turn)
+                schema, count, indicators = ("scene-mentor", 0, 0) if booking else observation_metrics(turn)
                 logging.getLogger(__name__).info(
                     "decision_request schema=%s devices=%d backlight_fields=%d upstream_ms=%d status=%d",
                     schema, count, indicators, elapsed, upstream.status,
@@ -236,6 +263,13 @@ if __name__ == "__main__":
         raise ValueError("ingress credential required")
     with ThreadingHTTPServer(("127.0.0.1", 26820), Handler) as http:
         http.auth = b"Bearer " + secret
+        http.mentor_auth = None
+        mentor_file = os.environ.get("SUDOEDGE_SCENE_MENTOR_KEY_FILE")
+        if mentor_file:
+            mentor_key = Path(mentor_file).read_bytes().strip()
+            if len(mentor_key) < 32 or hmac.compare_digest(mentor_key, secret):
+                raise ValueError("separate mentor credential required")
+            http.mentor_auth = b"Bearer " + mentor_key
         http.router_config = args.router_config
         http.opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
         http.serve_forever()

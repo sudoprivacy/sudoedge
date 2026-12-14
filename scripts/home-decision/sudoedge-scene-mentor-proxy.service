@@ -1,0 +1,6 @@
+[Unit]
+Description=Forward local SudoRouter requests to the isolated scene mentor
+Requires=sudoedge-scene-mentor.service
+After=sudoedge-scene-mentor.service
+[Service]
+ExecStart=/usr/lib/systemd/systemd-socket-proxyd %h/.local/share/sudoedge/scene-mentor/wire/model.sock

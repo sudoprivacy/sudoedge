@@ -20,6 +20,51 @@ class DecisionChatTest(unittest.TestCase):
         }
         return adapter.decision_turn(data)
 
+    def test_booking_forwards_tools_and_raw_messages_with_an_output_limit(self):
+        turn = {"model": "scene-mentor", "messages": [{"role": "user", "content": "a test"}],
+                "tools": [{"type": "function", "function": {"name": "choose_hour"}}],
+                "max_completion_tokens": 3000}
+        result = adapter.booking_turn(turn)
+        self.assertEqual(result["tools"], turn["tools"])
+        self.assertEqual(result["messages"], turn["messages"])
+        self.assertEqual(result["max_tokens"], 1800)
+        with self.assertRaises(ValueError):
+            adapter.decision_turn(turn)
+        for change in ({"model": adapter.MODEL}, {"tools": []}, {"stream": True}, {"max_completion_tokens": -1}):
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                adapter.booking_turn({**turn, **change})
+
+    def test_separate_ingress_keys_and_catalogs(self):
+        import http.client
+        import threading
+        from http.server import ThreadingHTTPServer
+
+        with ThreadingHTTPServer(("127.0.0.1", 0), adapter.Handler) as server:
+            server.auth = b"Bearer residential-test"
+            server.mentor_auth = b"Bearer mentor-test"
+            worker = threading.Thread(target=server.serve_forever, daemon=True)
+            worker.start()
+            try:
+                for path, key, status, model in (
+                    ("/v1/models", "residential-test", 200, adapter.MODEL),
+                    ("/booking/v1/models", "mentor-test", 200, adapter.MENTOR),
+                    ("/v1/models", "mentor-test", 401, None),
+                    ("/booking/v1/models", "residential-test", 401, None),
+                    ("/booking/v1/models", "", 401, None),
+                ):
+                    conn = http.client.HTTPConnection(*server.server_address, timeout=2)
+                    try:
+                        conn.request("GET", path, headers={"Authorization": "Bearer " + key})
+                        reply = conn.getresponse()
+                        self.assertEqual(reply.status, status)
+                        if model:
+                            self.assertEqual(json.loads(reply.read())["data"][0]["id"], model)
+                    finally:
+                        conn.close()
+            finally:
+                server.shutdown()
+                worker.join()
+
     def test_metrics_count_only_observed_fields_and_never_log_message_values(self):
         source = {"devices": [
             {"label": "private fixture", "state": {"backlight_on": False}},

@@ -1,0 +1,8 @@
+[Unit]
+Description=DGX office scene booking mentor
+[Service]
+ExecStart=/usr/bin/python3 %h/.local/share/sudoedge/scene-mentor/scene-mentor-worker.py
+ExecStop=-/usr/bin/docker stop -t 10 sudoedge-office-scene-mentor
+TimeoutStopSec=30
+[Install]
+WantedBy=default.target
