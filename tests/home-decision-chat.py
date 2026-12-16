@@ -161,6 +161,7 @@ class DecisionChatTest(unittest.TestCase):
             ("residential.room.observation.v4", {"devices": [], "completed_power_changes": [], "latest_change": None}),
             ("residential.request.purpose.v1", {}),
             ("residential.scene.catalog.v1", {"revision": "a"*64, "scenes": []}),
+            ("residential.scene.name_review.v1", {"catalog": {"revision": "a"*64, "scenes": []}, "scene_id": "closing"}),
             ("residential.room.with_scenes.v1", {"room_schema": "v5", "room": {}, "catalog": {}}),
             ("residential.room.lamp_goals.v1", {"lamp_kelvin_choices": {}}),
             ("residential.room.with_scenes.v1", {"room_schema": "lamp_goals", "room": {}, "catalog": {}}),
@@ -171,6 +172,14 @@ class DecisionChatTest(unittest.TestCase):
             projected = adapter.decision_turn({"model": adapter.MODEL, "messages": messages})
             self.assertEqual(projected["messages"], messages)
             self.assertEqual(adapter.observation_metrics(projected), (schema, 0, 0))
+
+    def test_name_review_requires_the_registered_schema_and_one_system_frame(self):
+        frame = {"role": "system", "content": "residential.scene.name_review.v1\n{}"}
+        turn = {"role": "user", "content": "晚间闭馆"}
+        for messages in ([frame, frame, turn], [dict(frame, content=frame["content"].replace(".v1", ".v2")), turn]):
+            with self.assertRaises(ValueError):
+                adapter.decision_turn({"model": adapter.MODEL, "messages": messages})
+        self.assertEqual(self.project(frame["content"])["messages"], [dict(frame, role="user")])
 
     def test_carry_only_demo_reference_from_assistant_history(self):
         receipt = {
