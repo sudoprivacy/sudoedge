@@ -25,6 +25,7 @@ RESIDENTIAL_SCHEMAS = frozenset({
     "residential.room.lamp_goals.v1",
     "residential.scene.catalog.v1", "residential.room.with_scenes.v1", "residential.scene.steps.v1",
     "residential.scene.name_review.v1",
+    "residential.scene.command_review.v1",
 })
 
 
