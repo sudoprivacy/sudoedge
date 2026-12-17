@@ -161,6 +161,7 @@ class DecisionChatTest(unittest.TestCase):
             ("residential.room.observation.v4", {"devices": [], "completed_power_changes": [], "latest_change": None}),
             ("residential.request.purpose.v1", {}),
             ("residential.scene.catalog.v1", {"revision": "a"*64, "scenes": []}),
+            ("residential.scene.catalog.v2", {"revision": "a"*64, "scenes": []}),
             ("residential.scene.name_review.v1", {"catalog": {"revision": "a"*64, "scenes": []}, "scene_id": "closing"}),
             ("residential.scene.command_review.v1", {"catalog": {"revision": "a"*64, "scenes": []}, "scene_id": "closing"}),
             ("residential.room.with_scenes.v1", {"room_schema": "v5", "room": {}, "catalog": {}}),
