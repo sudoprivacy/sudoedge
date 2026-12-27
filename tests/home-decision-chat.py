@@ -1,8 +1,14 @@
 """Exercise the two shapes produced by the deployed Moss and SudoCode chat client."""
 
 import importlib.util
+import hashlib
+import http.client
 import json
+import os
+import tempfile
+import threading
 import unittest
+from unittest.mock import Mock
 from pathlib import Path
 
 script = Path(__file__).resolve().parents[1] / "scripts/home-decision-chat.py"
@@ -222,6 +228,70 @@ class DecisionChatTest(unittest.TestCase):
         ):
             with self.assertRaises(ValueError):
                 self.project(data)
+
+
+class ReviewTest(unittest.TestCase):
+    def setUp(self):
+        server = adapter.ThreadingHTTPServer(("127.0.0.1", 0), adapter.Handler)
+        self.server = server
+        server.auth, server.mentor_auth = b"Bearer nine", b"Bearer mentor"
+        self.planner = Mock(return_value=b'{"executed":false}')
+        self.planner.busy = threading.BoundedSemaphore(1)
+        t = threading.Thread(target=server.serve_forever, args=(0.01,), daemon=True)
+        t.start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+
+    def request(self, path="/booking/v1/review-power", data=b"{}", **headers):
+        con = http.client.HTTPConnection(*self.server.server_address, timeout=3)
+        self.addCleanup(con.close)
+        defaults = {"Authorization": "Bearer mentor", "X-Decision-Authorization": "Bearer nine",
+                    "Content-Type": "application/json"}
+        con.request("POST", path, data, headers=defaults | headers)
+        r = con.getresponse()
+        body = r.read()
+        self.assertNotIn(b"private", body)
+        return r.status
+
+    def test_off_by_default_and_two_credentials_required(self):
+        self.assertEqual(404, self.request())
+        self.server.power_review = self.planner
+        for changes in ({"Authorization": "Bearer nine"}, {"X-Decision-Authorization": "Bearer mentor"},
+                        {"X-Decision-Authorization": ""}, {"Authorization": ""}):
+            self.assertEqual(401, self.request(**changes))
+        self.assertEqual(404, self.request("/v1/review-power", Authorization="Bearer nine"))
+        self.assertEqual(400, self.request(data=b"x" * 16384))
+        self.assertEqual(400, self.request(**{"Content-Type": "text/plain"}))
+        self.planner.assert_not_called()
+        self.assertEqual(200, self.request())
+        self.planner.assert_called_once_with(b"{}")
+
+    def test_busy_and_error_do_not_retry_or_echo(self):
+        self.server.power_review = self.planner
+        with self.planner.busy:
+            self.assertEqual(503, self.request())
+        self.planner.side_effect = [OSError("private"), b"{}"]
+        self.assertEqual(502, self.request(data=b'{"raw":"private"}'))
+        self.assertEqual(200, self.request())
+        self.assertEqual(2, self.planner.call_count)
+
+    @unittest.skipUnless(hasattr(os, "getuid"), "DGX file permissions")
+    def test_release_integrity_and_no_unframed_input(self):
+        with tempfile.TemporaryDirectory() as directory:
+            digest = hashlib.sha256(b"test").hexdigest()
+            filename = Path(directory) / ("review-power-" + digest + ".pyz")
+            filename.write_bytes(b"test")
+            filename.chmod(0o600)
+            planner = adapter.PowerReview(Path(directory), digest)
+            with self.assertRaises(ValueError):
+                planner(b"{}\n{}")
+            filename.chmod(0o644)
+            with self.assertRaises(ValueError):
+                planner.check()
+            filename.chmod(0o600)
+            filename.write_bytes(b"altered")
+            with self.assertRaises(ValueError):
+                planner.check()
 
 
 if __name__ == "__main__":

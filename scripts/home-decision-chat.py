@@ -1,11 +1,15 @@
 """Project an authenticated cohost chat turn onto the local text-only decision model."""
 
 import argparse
+import hashlib
 import hmac
 import json
 import logging
 import os
 import re
+import subprocess
+import sys
+import threading
 import time
 import urllib.error
 import urllib.request
@@ -16,6 +20,44 @@ MODEL = "home-decision-9b"
 MENTOR = "scene-mentor"
 MAX_INPUT = 2 * 1024 * 1024
 MAX_OUTPUT = 64 * 1024
+
+
+class PowerReview:
+    """Run one pinned, read-only local planner. No device or cloud endpoint."""
+
+    def __init__(self, directory, digest):
+        if not re.fullmatch(r"[0-9a-f]{64}", digest):
+            raise ValueError("a pinned planner release is required")
+        self.path = directory / ("review-power-" + digest + ".pyz")
+        self.digest = digest
+        self.busy = threading.BoundedSemaphore(1)
+        self.check()
+
+    def check(self):
+        for path in (self.path.parent, self.path):
+            stat = path.lstat()
+            if path.is_symlink() or stat.st_uid != os.getuid() or stat.st_mode & 0o077:
+                raise ValueError("private planner installation required")
+        if not self.path.is_file() or hashlib.sha256(self.path.read_bytes()).hexdigest() != self.digest:
+            raise ValueError("planner release mismatch")
+
+    def __call__(self, raw):
+        self.check()
+        if b"\n" in raw or b"\r" in raw:
+            raise ValueError("one request required")
+        worker = subprocess.run(
+            [sys.executable, "-I", "-u", "-B", str(self.path)],
+            input=raw + b"\n", stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+            check=True, timeout=15,
+            env={"HOME": str(Path.home()), "LANG": "C.UTF-8", "OMP_NUM_THREADS": "1"},
+        )
+        if len(worker.stdout) > MAX_OUTPUT:
+            raise ValueError("oversized response")
+        result = json.loads(worker.stdout)
+        if (not isinstance(result, dict) or result.get("schema") != "residential.review_power.v1"
+                or result.get("executed") is not False):
+            raise ValueError("invalid proposal")
+        return worker.stdout
 
 RESIDENTIAL_SCHEMAS = frozenset({
     "residential.lamp.observation.v1", "residential.curtain.observation.v1",
@@ -188,6 +230,32 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
+    def review_power(self, planner):
+        # The caller needs both registered local providers. The proposal cannot
+        # stand in for the subsequent employee, scope and live-state checks.
+        decision = self.headers.get_all("X-Decision-Authorization", [])
+        if (len(decision) != 1 or len(self.headers.get_all("Authorization", [])) != 1
+                or not hmac.compare_digest(decision[0].encode(), self.server.auth)):
+            return self.answer(401, b'{"error":"authentication required"}')
+        lengths = self.headers.get_all("Content-Length", [])
+        if (self.headers.get_content_type() != "application/json" or self.headers.get("Transfer-Encoding")
+                or len(lengths) != 1 or not re.fullmatch(r"[1-9][0-9]{0,4}", lengths[0])
+                or int(lengths[0]) >= 16384):
+            return self.answer(400, b'{"error":"invalid request"}')
+        self.connection.settimeout(4)
+        data = self.rfile.read(int(lengths[0]))
+        if len(data) != int(lengths[0]):
+            return self.answer(400, b'{"error":"incomplete request"}')
+        if not planner.busy.acquire(blocking=False):
+            return self.answer(503, b'{"error":"busy"}')
+        try:
+            reply = planner(data)
+        except (OSError, ValueError, subprocess.SubprocessError, RecursionError):
+            return self.answer(502, b'{"error":"review unavailable"}')
+        finally:
+            planner.busy.release()
+        return self.answer(200, reply)
+
     def dispatch(self, method):
         self.connection.settimeout(180)
         booking = self.path.startswith("/booking/v1/")
@@ -195,6 +263,9 @@ class Handler(BaseHTTPRequestHandler):
         expected = self.server.mentor_auth if booking else self.server.auth
         if expected is None or not hmac.compare_digest(self.headers.get("Authorization", "").encode(), expected):
             return self.answer(401, b'{"error":{"message":"authentication required"}}')
+        if (method == "POST" and self.path == "/booking/v1/review-power"
+                and getattr(self.server, "power_review", None) is not None):
+            return self.review_power(self.server.power_review)
         if (method, path) not in (
             ("GET", "/v1/models"),
             ("POST", "/v1/chat/completions"),
@@ -271,6 +342,9 @@ if __name__ == "__main__":
             if len(mentor_key) < 32 or hmac.compare_digest(mentor_key, secret):
                 raise ValueError("separate mentor credential required")
             http.mentor_auth = b"Bearer " + mentor_key
+        digest = os.environ.get("SUDOEDGE_POWER_REVIEW_SHA256")
+        if digest and http.mentor_auth:
+            http.power_review = PowerReview(Path(__file__).resolve().parent, digest)
         http.router_config = args.router_config
         http.opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
         http.serve_forever()
