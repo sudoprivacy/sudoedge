@@ -98,8 +98,8 @@ This profile applies only to native execution. Container installations
 require a verified private path to their own worker before enabling tools.
 Never publish a host debugging port or mount a browser home into the engine.
 
-Use the [SudoStack staging tool](https://github.com/sudoprivacy/sudostack/blob/9b8898b2c632f659837f5089afa53ef337043874/tools/deploy/owner_browser.py)
-from its pinned checkout. The [runtime contract](https://github.com/sudoprivacy/sudostack/tree/9b8898b2c632f659837f5089afa53ef337043874/packages/user-runtime#browser-placement-and-ownership)
+Use the [SudoStack staging tool](https://github.com/sudoprivacy/sudostack/blob/4f0479652b1e22f49775ba56ddaa5f5a1a610f26/tools/deploy/owner_browser.py)
+from its pinned checkout. The [runtime contract](https://github.com/sudoprivacy/sudostack/tree/4f0479652b1e22f49775ba56ddaa5f5a1a610f26/packages/user-runtime#browser-placement-and-ownership)
 defines identities, profile retention, ephemeral control, drain and rollback.
 Stage with the exact Enterprise release commit and a new output directory.
 The command never installs, issues credentials or changes running services.
@@ -114,5 +114,7 @@ python3 "$SUDOSTACK/tools/deploy/owner_browser.py" --site profiles/owner-browser
 
 Install the pinned adapter, venv, browser, fonts and Xvfb. Provision the two
 credential files separately, then check sudo-owner-browser.service with the
-appliance's systemd-analyze verify. Confirm the port is loopback only and
-the browser can be paused and returned without disturbing the cohost.
+appliance's systemd-analyze verify. Confirm MCP is loopback only. A remote
+controller requires the private listener, mTLS identity and network policy
+described in the native runtime contract. Verify a live frame, takeover,
+explicit return and revocation without disturbing the cohost.
