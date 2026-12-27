@@ -88,3 +88,31 @@ read-only/atomic-update, original-session and model acceptance before the Box
 can claim gVisor or cloud DLP deployment. Future UI changes belong in Mosswork;
 the existing Moss policy management API and native Nexus enforcement remain
 the shared control and execution contracts.
+
+## Owner browser on a native Edge appliance
+
+The [site profile](owner-browser.json) stages one local browser service for
+the native Linux cohost. Systemd runs it under its own account with private
+credentials and persistent profiles. Chrome and Xvfb start on demand.
+This profile applies only to native execution. Container installations
+require a verified private path to their own worker before enabling tools.
+Never publish a host debugging port or mount a browser home into the engine.
+
+Use the [SudoStack staging tool](https://github.com/sudoprivacy/sudostack/blob/609354155d825014207142799d72d672d925dd18/tools/deploy/owner_browser.py)
+from its pinned checkout. The [runtime contract](https://github.com/sudoprivacy/sudostack/tree/609354155d825014207142799d72d672d925dd18/packages/user-runtime#browser-placement-and-ownership)
+defines identities, profile retention, ephemeral control, drain and rollback.
+Stage with the exact Enterprise release commit and a new output directory.
+The command never installs, issues credentials or changes running services.
+
+From the repository root run
+
+```sh
+python3 "$SUDOSTACK/tools/deploy/owner_browser.py" --site profiles/owner-browser.json \
+  --enterprise "$ENTERPRISE" --revision "$REVISION" --target linux \
+  --root /opt/owner-browser --account browser --output edge-candidate
+```
+
+Install the pinned adapter, venv, browser, fonts and Xvfb. Provision the two
+credential files separately, then check sudo-owner-browser.service with the
+appliance's systemd-analyze verify. Confirm the port is loopback only and
+the browser can be paused and returned without disturbing the cohost.
