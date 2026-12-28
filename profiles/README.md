@@ -98,8 +98,8 @@ This profile applies only to native execution. Container installations
 require a verified private path to their own worker before enabling tools.
 Never publish a host debugging port or mount a browser home into the engine.
 
-Use the [SudoStack staging tool](https://github.com/sudoprivacy/sudostack/blob/4f0479652b1e22f49775ba56ddaa5f5a1a610f26/tools/deploy/owner_browser.py)
-from its pinned checkout. The [runtime contract](https://github.com/sudoprivacy/sudostack/tree/4f0479652b1e22f49775ba56ddaa5f5a1a610f26/packages/user-runtime#browser-placement-and-ownership)
+Use the [SudoStack staging tool](https://github.com/sudoprivacy/sudostack/blob/4b99db8ca6b9fdd90900dd3cc93ca373e2ed17b8/tools/deploy/owner_browser.py)
+from its pinned checkout. The [runtime contract](https://github.com/sudoprivacy/sudostack/tree/4b99db8ca6b9fdd90900dd3cc93ca373e2ed17b8/packages/user-runtime#browser-placement-and-ownership)
 defines identities, profile retention, ephemeral control, drain and rollback.
 Stage with the exact Enterprise release commit and a new output directory.
 The command never installs, issues credentials or changes running services.
