@@ -98,8 +98,8 @@ This profile applies only to native execution. Container installations
 require a verified private path to their own worker before enabling tools.
 Never publish a host debugging port or mount a browser home into the engine.
 
-Use the [SudoStack staging tool](https://github.com/sudoprivacy/sudostack/blob/fbc218eb247f5e36a3bb5366e4cb88b3455b926a/tools/deploy/owner_browser.py)
-from its pinned checkout. The [runtime contract](https://github.com/sudoprivacy/sudostack/tree/fbc218eb247f5e36a3bb5366e4cb88b3455b926a/packages/user-runtime#browser-placement-and-ownership)
+Use the [SudoStack staging tool](https://github.com/sudoprivacy/sudostack/blob/e1de14e4d4dcc9083e047f624bc082940eb9592a/tools/deploy/owner_browser.py)
+from its pinned checkout. The [runtime contract](https://github.com/sudoprivacy/sudostack/tree/e1de14e4d4dcc9083e047f624bc082940eb9592a/packages/user-runtime#browser-placement-and-ownership)
 defines identities, profile retention, ephemeral control, drain and rollback.
 Stage with the exact Enterprise release commit and a new output directory.
 The command never installs, issues credentials or changes running services.
@@ -107,9 +107,10 @@ The command never installs, issues credentials or changes running services.
 From the repository root run
 
 ```sh
+# Replace browser and agent with the two installed service users.
 python3 "$SUDOSTACK/tools/deploy/owner_browser.py" --site profiles/owner-browser.json \
   --enterprise "$ENTERPRISE" --revision "$REVISION" --target linux \
-  --root /opt/owner-browser --account browser --output edge-candidate
+  --root /opt/owner-browser --account browser --engine-account agent --output edge-candidate
 ```
 
 Install the pinned adapter, venv, browser, fonts and Xvfb. Provision the two
