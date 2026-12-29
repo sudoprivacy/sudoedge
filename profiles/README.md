@@ -98,8 +98,8 @@ This profile applies only to native execution. Container installations
 require a verified private path to their own worker before enabling tools.
 Never publish a host debugging port or mount a browser home into the engine.
 
-Use the [SudoStack staging tool](https://github.com/sudoprivacy/sudostack/blob/e1de14e4d4dcc9083e047f624bc082940eb9592a/tools/deploy/owner_browser.py)
-from its pinned checkout. The [runtime contract](https://github.com/sudoprivacy/sudostack/tree/e1de14e4d4dcc9083e047f624bc082940eb9592a/packages/user-runtime#browser-placement-and-ownership)
+Use the [SudoStack staging tool](https://github.com/sudoprivacy/sudostack/blob/672fced6552c9f70d5bd866af33d7bd85f06e406/tools/deploy/owner_browser.py)
+from its pinned checkout. The [runtime contract](https://github.com/sudoprivacy/sudostack/tree/672fced6552c9f70d5bd866af33d7bd85f06e406/packages/user-runtime#browser-placement-and-ownership)
 defines identities, profile retention, ephemeral control, drain and rollback.
 Stage with the exact Enterprise release commit and a new output directory.
 The command never installs, issues credentials or changes running services.
@@ -115,7 +115,13 @@ python3 "$SUDOSTACK/tools/deploy/owner_browser.py" --site profiles/owner-browser
 
 Install the pinned adapter, venv, browser, fonts and Xvfb. Provision the two
 credential files separately, then check sudo-owner-browser.service with the
-appliance's systemd-analyze verify. Confirm MCP is loopback only. A remote
-controller requires the private listener, mTLS identity and network policy
-described in the native runtime contract. Verify a live frame, takeover,
-explicit return and revocation without disturbing the cohost.
+appliance's `systemd-analyze verify`. On an isolated appliance, run the
+generated unit through systemd. Verify its credentials are readable only by
+the intended service and that two browsers can open concurrently without
+reaching a task limit. Use the task counters in the runtime contract above.
+A healthy idle worker alone does not exercise Chrome. Stop the test service
+and check that its temporary sessions disappear and saved profiles remain.
+
+Keep MCP on loopback. For remote control, use the private listener, mTLS
+identity and network policy in the native runtime contract. Verify a live
+frame, takeover, explicit return and revocation without disturbing the cohost.
