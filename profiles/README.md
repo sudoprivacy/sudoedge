@@ -119,12 +119,13 @@ fonts and Xvfb. Check the unpacked adapter outside the source tree.
 Run `"$VENV/bin/python3" -Es "$CANDIDATE/adapter/container_serve.py" --help`
 before changing the live unit. A missing import means the release is incomplete.
 Provision the two credential files separately, then check the unit with the
-appliance's `systemd-analyze verify`. On an isolated appliance, run the
-generated unit through systemd. Verify its credentials are readable only by
-the intended service and that two browsers can open concurrently without
-reaching a task limit. Use the task counters in the runtime contract above.
-A healthy idle worker alone does not exercise Chrome. Stop the test service
-and check that its temporary sessions disappear and saved profiles remain.
+appliance's `systemd-analyze verify`. The Linux candidate includes
+`checks/verify_control.py` and `checks/verify_profile.py` from the same
+Enterprise revision as the worker. Follow **Verify a native Linux browser**
+in the pinned SudoStack runtime README on a disposable systemd host.
+Check the task counters with two active profiles and confirm the engine
+user cannot read either profile or the worker credentials. Repeat the
+profile check after a full service stop and start.
 
 Keep MCP on loopback. For remote control, use the private listener, mTLS
 identity and network policy in the native runtime contract. Verify a live
