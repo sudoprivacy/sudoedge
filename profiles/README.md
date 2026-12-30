@@ -98,10 +98,11 @@ This profile applies only to native execution. Container installations
 require a verified private path to their own worker before enabling tools.
 Never publish a host debugging port or mount a browser home into the engine.
 
-Use the [SudoStack staging tool](https://github.com/sudoprivacy/sudostack/blob/672fced6552c9f70d5bd866af33d7bd85f06e406/tools/deploy/owner_browser.py)
-from its pinned checkout. The [runtime contract](https://github.com/sudoprivacy/sudostack/tree/672fced6552c9f70d5bd866af33d7bd85f06e406/packages/user-runtime#browser-placement-and-ownership)
-defines identities, profile retention, ephemeral control, drain and rollback.
-Stage with the exact Enterprise release commit and a new output directory.
+Read the SudoStack commit from the [site profile](owner-browser.json).
+Set `SUDOSTACK` to a checkout of that commit. Its
+`packages/user-runtime/README.md` defines the runtime contract.
+Use the intended Enterprise release commit and a new output directory.
+Check both commits in `release.json` before installing the candidate.
 The command never installs, issues credentials or changes running services.
 
 From the repository root run
@@ -113,8 +114,11 @@ python3 "$SUDOSTACK/tools/deploy/owner_browser.py" --site profiles/owner-browser
   --root /opt/owner-browser --account browser --engine-account agent --output edge-candidate
 ```
 
-Install the pinned adapter, venv, browser, fonts and Xvfb. Provision the two
-credential files separately, then check sudo-owner-browser.service with the
+Install the pinned SDK into the candidate venv along with the browser,
+fonts and Xvfb. Check the unpacked adapter outside the source tree.
+Run `"$VENV/bin/python3" -Es "$CANDIDATE/adapter/container_serve.py" --help`
+before changing the live unit. A missing import means the release is incomplete.
+Provision the two credential files separately, then check the unit with the
 appliance's `systemd-analyze verify`. On an isolated appliance, run the
 generated unit through systemd. Verify its credentials are readable only by
 the intended service and that two browsers can open concurrently without
