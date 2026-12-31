@@ -44,7 +44,7 @@ class EdgeCohostTests(shared.CohostTests):
         self.assertIn('does not match the pinned source',result.stderr)
         self.assertNotIn('must not execute',result.stderr)
 
-    def invoke(self, command='install', **overrides):
+    def invoke(self, command='install', *, browser=None, **overrides):
         values = {'binary':str(self.binary), 'sha256':self.sha, 'source':shared.COMMIT,
                   'unit':'test-cohost', 'bind':'127.0.0.1:22141', 'zone':'test-zone',
                   'root':str(self.root/'state'), 'config':str(self.root/'config'),
@@ -55,8 +55,62 @@ class EdgeCohostTests(shared.CohostTests):
         environment = {**self.environment, 'SUDOSTACK_DEPLOY_ROOT':str(STACK),
                        'SUDOEDGE_DEPLOY_COMMAND':command,
                        **{'SUDOEDGE_COHOST_'+target:values[key] for key,target in names.items()}}
-        return subprocess.run(['bash',str(ROOT/'scripts/install-cohost.sh'),values['binary'],values['unit']],
-                              env=environment,capture_output=True,text=True,timeout=15)
+        if browser is None:
+            argv = ['bash', str(ROOT/'scripts/install-cohost.sh')]
+            data = None
+        else:
+            argv = [sys.executable, str(ROOT/'scripts/verify-browser-cohost.py')]
+            data = json.dumps(browser)
+        return subprocess.run([*argv, values['binary'], values['unit']], input=data,
+                              env=environment, capture_output=True, text=True, timeout=15)
+
+    def test_browser_preflight_inspects_the_running_engine_without_installing(self):
+        import pwd
+        if os.geteuid() == 0:
+            self.skipTest('Requires a non-root cohost user')
+        owner = pwd.getpwuid(os.geteuid()).pw_name
+        other, third = [u.pw_name for u in pwd.getpwall() if u.pw_uid not in (0, os.geteuid())][:2]
+        native = {'account': other, 'engineAccount': owner}
+        state = self.root/'service.json'
+        # The ambient deployment action is install. Preflight must force inspect,
+        # including when nothing has been installed yet.
+        self.assertNotEqual(self.invoke(browser=native).returncode, 0)
+        self.assertFalse(state.exists())
+        result = self.invoke()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        info = json.loads(state.read_text())
+        info['SubState'] = 'running'
+        state.write_text(json.dumps(info))
+        original = state.read_bytes()
+        checked = self.invoke(browser=native)
+        self.assertEqual(checked.returncode, 0, checked.stderr)
+        self.assertIn('PASS', checked.stdout)
+        self.assertNotIn(str(self.root), checked.stdout + checked.stderr)
+        for bad in (dict(native, account=owner), dict(native, engineAccount=third),
+                    dict(native, account='root'), dict(native, account='no-such-browser-77'),
+                    dict(native, engineAccount=None), [], {}):
+            with self.subTest(identity=bad):
+                self.assertNotEqual(self.invoke(browser=bad).returncode, 0)
+        self.assertNotEqual(self.invoke(browser=native, root=str(self.root/'other')).returncode, 0)
+        self.assertNotEqual(self.invoke(browser=native, sha256='0'*64).returncode, 0)
+        self.assertEqual(state.read_bytes(), original)
+        state.write_text(json.dumps(dict(info, SubState='stop-sigterm')))
+        self.assertNotEqual(self.invoke(browser=native).returncode, 0)
+
+        # The pinned inspector sees the original service. Its manager reports
+        # a replacement on the next query, even while the old PID is alive.
+        state.write_bytes(original)
+        with (self.commands/'systemctl').open('a') as script:
+            script.write('''
+if 'show' in args and info['MainPID'] != '0':
+ state.write_text(json.dumps(dict(info, MainPID='0')))
+''')
+        try:
+            changed = self.invoke(browser=native)
+            self.assertNotEqual(changed.returncode, 0)
+            self.assertIn('changed during inspection', changed.stderr)
+        finally:
+            state.write_bytes(original)
 
 
 checkpoint_test = STACK/LOCK['checkpointTestPath']

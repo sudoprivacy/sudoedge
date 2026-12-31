@@ -114,6 +114,22 @@ python3 "$SUDOSTACK/tools/deploy/owner_browser.py" --site profiles/owner-browser
   --root /opt/owner-browser --account browser --engine-account agent --output edge-candidate
 ```
 
+Before activation, run this read-only check **as the local cohost user**.
+Use the [existing cohost source, executable digest, state paths and locked
+deployment action](../docs/SETUP.md) for this appliance.
+Supply the optional user service name if it differs from `sudoedge-cohost`.
+
+```sh
+python3 -IB scripts/verify-browser-cohost.py /path/to/verified/nexusd-cohost \
+  < edge-candidate/native.json
+```
+
+The check requires a running native cohost with matching executable bytes,
+state paths and process UIDs. It rejects a shared browser UID and a service
+change during inspection. It neither installs nor restarts the cohost.
+Repeat it after changing accounts or replacing the unit. Check the browser
+service and its profile permissions separately.
+
 Install the pinned SDK into the candidate venv along with the browser,
 fonts and Xvfb. Check the unpacked adapter outside the source tree.
 Run `"$VENV/bin/python3" -Es "$CANDIDATE/adapter/container_serve.py" --help`
