@@ -98,12 +98,19 @@ This profile applies only to native execution. Container installations
 require a verified private path to their own worker before enabling tools.
 Never publish a host debugging port or mount a browser home into the engine.
 
-Read the SudoStack commit from the [site profile](owner-browser.json).
-Set `SUDOSTACK` to a checkout of that commit. Its
-`packages/user-runtime/README.md` defines the runtime contract.
-Use the intended Enterprise release commit and a new output directory.
-Check both commits in `release.json` before installing the candidate.
-The command never installs, issues credentials or changes running services.
+Use one SudoStack source checkout for the cohost and browser. Set
+`SUDOSTACK_DEPLOY_ROOT` to an absolute path at the commit in the
+[appliance lock](../scripts/sudostack.lock.json). The [browser site
+profile](owner-browser.json) mirrors that commit for the shared staging
+tool. When updating the lock, copy its `commit` value to `sudostack` in
+the site profile. The appliance tests check that the two agree, even
+when the checkout has no history. The installed action bundle alone
+does not contain the Git checkout needed for staging.
+
+Follow `packages/user-runtime/README.md` in that checkout. Use the
+intended Enterprise release commit and a new output directory. Check
+both commits in `release.json` before installing the candidate.
+Staging leaves services and credentials untouched.
 
 For a local worker check, run this command from the repository root.
 For an Enterprise controller on a different host, append
@@ -115,7 +122,7 @@ in both cases.
 
 ```sh
 # Replace browser and agent with the two installed service users.
-python3 "$SUDOSTACK/tools/deploy/owner_browser.py" --site profiles/owner-browser.json \
+python3 "$SUDOSTACK_DEPLOY_ROOT/tools/deploy/owner_browser.py" --site profiles/owner-browser.json \
   --enterprise "$ENTERPRISE" --revision "$REVISION" --target linux \
   --root /opt/owner-browser --account browser --engine-account agent --output edge-candidate
 ```

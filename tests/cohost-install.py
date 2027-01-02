@@ -213,6 +213,15 @@ browser_check = importlib.util.module_from_spec(browser_spec)
 browser_spec.loader.exec_module(browser_check)
 
 
+class BrowserStagingTests(unittest.TestCase):
+    def test_browser_site_uses_the_appliance_checkout(self):
+        # Appliance CI checks out just the locked commit. A historic pin can
+        # appear to work on a developer machine with the full Git history.
+        profile = json.loads((ROOT/'profiles/owner-browser.json').read_text())
+        self.assertEqual(profile, {'sudostack': LOCK['commit'], 'placements': ['linux']})
+        self.assertTrue((STACK/'tools/deploy/owner_browser.py').is_file())
+
+
 class InstalledBrowserTests(unittest.TestCase):
     command = (b'/opt/worker/venv/bin/python3 -E -s /opt/worker/adapter/container_serve.py '
                b'--managed-profiles /opt/worker/profiles --native-accounts browser agent '
