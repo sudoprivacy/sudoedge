@@ -88,3 +88,114 @@ read-only/atomic-update, original-session and model acceptance before the Box
 can claim gVisor or cloud DLP deployment. Future UI changes belong in Mosswork;
 the existing Moss policy management API and native Nexus enforcement remain
 the shared control and execution contracts.
+
+## Owner browser on a native Edge appliance
+
+The [site profile](owner-browser.json) stages one local browser service for
+the native Linux cohost. Systemd runs it under its own account with private
+credentials and persistent profiles. Chrome and Xvfb start on demand.
+This profile applies only to native execution. Container installations
+require a verified private path to their own worker before enabling tools.
+Never publish a host debugging port or mount a browser home into the engine.
+
+Use one SudoStack source checkout for the cohost and browser. Set
+`SUDOSTACK_DEPLOY_ROOT` to an absolute path at the commit in the
+[appliance lock](../scripts/sudostack.lock.json). The [browser site
+profile](owner-browser.json) mirrors that commit for the shared staging
+tool. When updating the lock, copy its `commit` value to `sudostack` in
+the site profile. The appliance tests check that the two agree, even
+when the checkout has no history. The installed action bundle alone
+does not contain the Git checkout needed for staging.
+
+Follow `packages/user-runtime/README.md` in that checkout. Use the
+intended Enterprise release commit and a new output directory. Check
+both commits in `release.json` before installing the candidate.
+Staging leaves services and credentials untouched.
+
+For a local worker check, run this command from the repository root.
+For an Enterprise controller on a different host, append
+`--controller-ip "$EDGE_PRIVATE_IP"` **when staging**. Use the appliance's
+private management address. Provision the controller TLS directory and
+restrict access as specified in the pinned native runtime contract. The
+default command serves loopback only. Keep the Agent listener on loopback
+in both cases.
+
+```sh
+# Replace browser and agent with the two installed service users.
+python3 "$SUDOSTACK_DEPLOY_ROOT/tools/deploy/owner_browser.py" --site profiles/owner-browser.json \
+  --enterprise "$ENTERPRISE" --revision "$REVISION" --target linux \
+  --root /opt/owner-browser --account browser --engine-account agent --output edge-candidate
+```
+
+Before activation, run this read-only check **as the local cohost user**.
+Use the [existing cohost source, executable digest, state paths and locked
+deployment action](../docs/SETUP.md) for this appliance.
+Supply the optional user service name if it differs from `sudoedge-cohost`.
+
+```sh
+python3 -IB scripts/verify-browser-cohost.py /path/to/verified/nexusd-cohost \
+  < edge-candidate/native.json
+```
+
+The check requires a running native cohost with matching executable bytes,
+state paths and process UIDs. It rejects a shared browser UID and a service
+change during inspection. It neither installs nor restarts the cohost.
+Repeat it after changing accounts or replacing the unit.
+
+Install the pinned SDK into the candidate venv along with the browser,
+fonts and Xvfb. Check the unpacked adapter outside the source tree.
+Run `"$VENV/bin/python3" -Es "$CANDIDATE/adapter/container_serve.py" --help`
+before changing the live unit. A missing import means the release is incomplete.
+Provision the two credential files separately, then check the unit with the
+appliance's `systemd-analyze verify`. The Linux candidate includes
+`checks/verify_control.py` and `checks/verify_profile.py` from the same
+Enterprise revision as the worker. Follow **Verify a native Linux browser**
+in the pinned SudoStack runtime README on a disposable systemd host.
+Check the task counters with two active profiles and confirm the engine
+user cannot read either profile or the worker credentials. Repeat the
+profile check after a full service stop and start.
+
+After both native units start, repeat the check with the verified Linux
+candidate. Run it as the cohost user, with the same groups and no permitted
+capabilities. Supply a read-only copy of the three non-secret files
+`release.json`, `native.json` and `sudo-owner-browser.service` in the candidate
+directory. Keep the original installation and its permissions intact.
+
+```sh
+python3 -IB scripts/verify-browser-cohost.py /path/to/verified/nexusd-cohost \
+  --installed edge-candidate
+```
+
+This repeats the cohost inspection, checks the active system worker's UID
+and command against the candidate, and checks both the persistent profile
+directory and temporary session directory. Each must be owned by the browser
+user, mode 0700, and inaccessible to the engine. The check uses directory
+metadata only. A missing directory, hidden process metadata or a changed
+service cannot pass. Repeat after each upgrade or restart. This check does
+not verify the contents of the installed SDK or replace the functional
+browser and credential checks above.
+
+### Verify the Enterprise workstation on a disposable appliance
+
+Use the Enterprise release's `deploy/sudocode/README.md` for ACP enrollment.
+When one Edge Nexus both issues the session identity and runs the cohost,
+set `runtime` to `cohost`, use its `issuer_endpoint` and omit
+`runtime_endpoint`. The latter selects a separately certified owner runtime.
+Never remove it from a split deployment to work around a failed connection.
+
+Install the [model recovery hook](../docs/SETUP.md#restore-nexus-model-mounts)
+on the **same user unit** that passed inspection. A running cohost and a
+working viewer alone do not demonstrate that the next ACP turn can run.
+
+1. Open two Agent conversations in Enterprise. Take over A's live view.
+   Check that A cannot switch tabs or send input while B can still operate
+   its own page. Return control explicitly and verify a fresh observation.
+2. Close both browser sessions, keeping the workstation pages open. Restart
+   the two test services. Verify a successful model mount in the current
+   cohost invocation and rerun `--installed`.
+3. Continue B, then A, in the original conversations. Each must complete
+   a new browser action with its own history and login marker. Verify that
+   the native session IDs are unchanged and both browser leases are new.
+4. Revoke the test controller's trust. Check that its old certificate fails
+   even with a valid host token, and that the newly trusted controller still
+   needs the token. The browser service can restart without restarting Nexus.
