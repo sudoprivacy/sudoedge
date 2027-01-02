@@ -1,6 +1,6 @@
 {
   "repository": "sudoprivacy/sudostack",
-  "commit": "a1473a0635c9cbdeb16fd0ab62a1d5c943f0cf92",
+  "commit": "6feb29ca6d12b6a11990b2e06e625c5674780896",
   "path": "tools/deploy/cohost.py",
   "sha256": "e702da70874443cb356e1acbb67f4ca2420cae95c798a3ed15744d1972b56815",
   "testPath": "tools/deploy/test_cohost.py",
