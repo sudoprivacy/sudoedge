@@ -127,8 +127,7 @@ python3 -IB scripts/verify-browser-cohost.py /path/to/verified/nexusd-cohost \
 The check requires a running native cohost with matching executable bytes,
 state paths and process UIDs. It rejects a shared browser UID and a service
 change during inspection. It neither installs nor restarts the cohost.
-Repeat it after changing accounts or replacing the unit. Check the browser
-service and its profile permissions separately.
+Repeat it after changing accounts or replacing the unit.
 
 Install the pinned SDK into the candidate venv along with the browser,
 fonts and Xvfb. Check the unpacked adapter outside the source tree.
@@ -142,6 +141,26 @@ in the pinned SudoStack runtime README on a disposable systemd host.
 Check the task counters with two active profiles and confirm the engine
 user cannot read either profile or the worker credentials. Repeat the
 profile check after a full service stop and start.
+
+After both native units start, repeat the check with the verified Linux
+candidate. Run it as the cohost user, with the same groups and no permitted
+capabilities. Supply a read-only copy of the three non-secret files
+`release.json`, `native.json` and `sudo-owner-browser.service` in the candidate
+directory. Keep the original installation and its permissions intact.
+
+```sh
+python3 -IB scripts/verify-browser-cohost.py /path/to/verified/nexusd-cohost \
+  --installed edge-candidate
+```
+
+This repeats the cohost inspection, checks the active system worker's UID
+and command against the candidate, and checks both the persistent profile
+directory and temporary session directory. Each must be owned by the browser
+user, mode 0700, and inaccessible to the engine. The check uses directory
+metadata only. A missing directory, hidden process metadata or a changed
+service cannot pass. Repeat after each upgrade or restart. This check does
+not verify the contents of the installed SDK or replace the functional
+browser and credential checks above.
 
 Keep MCP on loopback. For remote control, use the private listener, mTLS
 identity and network policy in the native runtime contract. Verify a live

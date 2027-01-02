@@ -6,7 +6,9 @@ import os
 from pathlib import Path
 import subprocess
 import sys
+import tempfile
 import unittest
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 LOCK = json.loads((ROOT/'scripts/sudostack.lock.json').read_text())
@@ -163,7 +165,8 @@ class EdgeProductQualificationTests(product_shared.ProductQualificationTests):
         self.assertIn('Run the pinned product producer',result.stdout)
         fake = self.home/'changed-shared'
         for key in ['path','checkpointPath','configurationPath','selectionPath','productQualificationPath']:
-            relative = Path(LOCK[key]);target = fake/relative
+            relative = Path(LOCK[key])
+            target = fake/relative
             target.parent.mkdir(parents=True,exist_ok=True)
             target.write_bytes((STACK/relative).read_bytes())
         (fake/LOCK['productQualificationPath']).write_text('raise RuntimeError("must not execute")')
@@ -191,7 +194,8 @@ class EdgeDeviceOperationTests(operation_shared.DeviceOperationTests):
         fake = self.home/'changed-shared'
         for key in ['path','checkpointPath','configurationPath','selectionPath',
                     'productQualificationPath','deviceOperationPath']:
-            relative = Path(LOCK[key]);target = fake/relative
+            relative = Path(LOCK[key])
+            target = fake/relative
             target.parent.mkdir(parents=True,exist_ok=True)
             target.write_bytes((STACK/relative).read_bytes())
         (fake/LOCK['deviceOperationPath']).write_text('raise RuntimeError("must not execute")')
@@ -201,6 +205,85 @@ class EdgeDeviceOperationTests(operation_shared.DeviceOperationTests):
         self.assertIn('does not match the pinned source',result.stderr)
         self.assertNotIn('must not execute',result.stderr)
         self.assertEqual(self.fixture.calls,[])
+
+
+
+browser_spec = importlib.util.spec_from_file_location('browser_check', ROOT/'scripts/verify-browser-cohost.py')
+browser_check = importlib.util.module_from_spec(browser_spec)
+browser_spec.loader.exec_module(browser_check)
+
+
+class InstalledBrowserTests(unittest.TestCase):
+    command = (b'/opt/worker/venv/bin/python3 -E -s /opt/worker/adapter/container_serve.py '
+               b'--managed-profiles /opt/worker/profiles --native-accounts browser agent '
+               b'--credential-directory %d --profile-root /run/sudo-owner-browser --temporary-sessions')
+    active = dict(LoadState='loaded', ActiveState='active', SubState='running', MainPID='21', InvocationID='a')
+    identity = dict(Uid=['321'] * 4, Gid=['322'] * 4, Groups=['322'], CapPrm=['0'])
+
+    def test_binds_both_files_to_linux_release(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            files = {'native.json': b'{"root":"/opt/worker"}',
+                     browser_check.BROWSER_UNIT: b'[Service]\nExecStart=' + self.command + b'\n'}
+            sums = {name:hashlib.sha256(data).hexdigest() for name, data in files.items()}
+            (root/'release.json').write_text(json.dumps({'placement':'linux', 'sha256':sums}))
+            for name, data in files.items():
+                (root/name).write_bytes(data)
+            native, command = browser_check.installed_candidate(root)
+            self.assertEqual(command, self.command.split())
+            self.assertEqual(native['root'], '/opt/worker')
+            for name, data in files.items():
+                (root/name).write_bytes(data + b' ')
+                with self.subTest(name=name), self.assertRaisesRegex(ValueError, 'checksum'):
+                    browser_check.installed_candidate(root)
+                (root/name).write_bytes(data)
+
+    def check(self, *, after=None, actual=None, cohost=None):
+        live = (actual or self.command).replace(b'%d', b'/run/credentials/sudo-owner-browser.service')
+        with (patch.object(browser_check, 'service_state', side_effect=[self.active, after or self.active]),
+              patch.object(browser_check, 'process_identity', return_value=self.identity) as identity,
+              patch.object(Path, 'read_bytes', return_value=b'\0'.join(live.split()) + b'\0'),
+              patch.object(os, 'access', return_value=False),
+              patch.object(browser_check, 'private_directory') as private):
+            browser_check.verify_installed({'root':'/opt/worker'}, self.command.split(), 900, 321,
+                                           cohost or self.identity)
+            identity.assert_any_call(21, 900)
+            private.assert_any_call(Path('/opt/worker/profiles'), 900)
+            private.assert_any_call(Path('/run/sudo-owner-browser'), 900)
+
+    def test_checks_both_roots_and_rejects_drift(self):
+        self.check()
+        for change in [dict(after=dict(self.active, InvocationID='b')), dict(after=dict(self.active, MainPID='25')),
+                       dict(actual=self.command.replace(b'/opt/worker/profiles', b'/tmp/other')),
+                       dict(actual=self.command.replace(b'/run/sudo-owner-browser', b'/tmp/other')),
+                       dict(cohost=dict(self.identity, Groups=['322', '1000']))]:
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                self.check(**change)
+
+    def test_access_check_requires_a_stable_private_directory_and_never_lists_it(self):
+        import stat
+        from types import SimpleNamespace
+        path = Path('/opt/worker/profiles')
+
+        def info(inode=1, mode=stat.S_IFDIR | 0o700, uid=900):
+            return SimpleNamespace(st_dev=1, st_ino=inode, st_mode=mode, st_uid=uid)
+
+        with (patch.object(Path, 'lstat', return_value=info()) as meta,
+              patch.object(os, 'access', return_value=False) as access,
+              patch.object(Path, 'iterdir', side_effect=AssertionError)):
+            browser_check.private_directory(path, 900)
+            for right in (os.R_OK, os.W_OK, os.X_OK):
+                access.side_effect = lambda _, mode: mode == right
+                with self.subTest(right=right), self.assertRaisesRegex(ValueError, 'access'):
+                    browser_check.private_directory(path, 900)
+            access.side_effect = None
+            for changed in (info(mode=stat.S_IFDIR | 0o750), info(mode=stat.S_IFLNK | 0o700), info(uid=321)):
+                meta.return_value = changed
+                with self.assertRaisesRegex(ValueError, 'private'):
+                    browser_check.private_directory(path, 900)
+            meta.side_effect = [info(), info(inode=8)]
+            with self.assertRaisesRegex(ValueError, 'changed'):
+                browser_check.private_directory(path, 900)
 
 
 if __name__ == '__main__':
