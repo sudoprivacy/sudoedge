@@ -105,7 +105,13 @@ Use the intended Enterprise release commit and a new output directory.
 Check both commits in `release.json` before installing the candidate.
 The command never installs, issues credentials or changes running services.
 
-From the repository root run
+For a local worker check, run this command from the repository root.
+For an Enterprise controller on a different host, append
+`--controller-ip "$EDGE_PRIVATE_IP"` **when staging**. Use the appliance's
+private management address. Provision the controller TLS directory and
+restrict access as specified in the pinned native runtime contract. The
+default command serves loopback only. Keep the Agent listener on loopback
+in both cases.
 
 ```sh
 # Replace browser and agent with the two installed service users.
@@ -162,6 +168,27 @@ service cannot pass. Repeat after each upgrade or restart. This check does
 not verify the contents of the installed SDK or replace the functional
 browser and credential checks above.
 
-Keep MCP on loopback. For remote control, use the private listener, mTLS
-identity and network policy in the native runtime contract. Verify a live
-frame, takeover, explicit return and revocation without disturbing the cohost.
+### Verify the Enterprise workstation on a disposable appliance
+
+Use the Enterprise release's `deploy/sudocode/README.md` for ACP enrollment.
+When one Edge Nexus both issues the session identity and runs the cohost,
+set `runtime` to `cohost`, use its `issuer_endpoint` and omit
+`runtime_endpoint`. The latter selects a separately certified owner runtime.
+Never remove it from a split deployment to work around a failed connection.
+
+Install the [model recovery hook](../docs/SETUP.md#restore-nexus-model-mounts)
+on the **same user unit** that passed inspection. A running cohost and a
+working viewer alone do not demonstrate that the next ACP turn can run.
+
+1. Open two Agent conversations in Enterprise. Take over A's live view.
+   Check that A cannot switch tabs or send input while B can still operate
+   its own page. Return control explicitly and verify a fresh observation.
+2. Close both browser sessions, keeping the workstation pages open. Restart
+   the two test services. Verify a successful model mount in the current
+   cohost invocation and rerun `--installed`.
+3. Continue B, then A, in the original conversations. Each must complete
+   a new browser action with its own history and login marker. Verify that
+   the native session IDs are unchanged and both browser leases are new.
+4. Revoke the test controller's trust. Check that its old certificate fails
+   even with a valid host token, and that the newly trusted controller still
+   needs the token. The browser service can restart without restarting Nexus.
